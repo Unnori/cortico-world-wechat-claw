@@ -20,6 +20,7 @@
  * 调用方把它写进正文——**不假装看过视频**。
  */
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -142,7 +143,7 @@ export async function extractFrameStrip(
     `tile=${layout.cols}x${layout.rows}`,
   ].join(',');
 
-  const target = join(opts.outDir, `strip-${Date.now().toString(36)}.jpg`);
+  const target = join(opts.outDir, `strip-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}.jpg`);
   const result = await run([
     opts.ffmpegPath,
     '-hide_banner', '-loglevel', 'error',

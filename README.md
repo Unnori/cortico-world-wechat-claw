@@ -1,422 +1,300 @@
-<!-- Owner: src/definition.ts, src/world.ts -->
-# 微信 ClawBot · cortico-world-wechat-claw
+<p align="center">
+  <img src="https://readme.sqnori.com/hero/wechat-claw.webp" width="170" alt="cortico-world-wechat-claw" />
+</p>
 
-通过微信 ClawBot（iLink）和 Coopanion 桌宠一对一聊天。**文字、图片、文件双向收发。**
+<h1 align="center">微信 ClawBot · cortico-world-wechat-claw</h1>
 
-文件这条路是这么走的：微信里发来的东西**落在桌宠自己的工作区里**（`wechat-inbox/`），所以它读得到、
-改得了、也能改完再发回去；反过来，**能发到微信的只有工作区里的文件**——工作区外面（凭据、系统目录、
-浏览器数据）不在范围里，模型再被说服也上传不出去。
+<p align="center">
+  在微信里和 Coo 一对一私聊：文字、图片、文件与语音双向收发，支持 TTS 语音合成、原生音视频理解与抽帧拼图回退。
+</p>
 
-这是独立开发的实现，不复用 `cortico-world-clawbot` 的代码。协议形状对齐腾讯官方
-[`@tencent-weixin/openclaw-weixin`](https://www.npmjs.com/package/@tencent-weixin/openclaw-weixin)
-2.4.10 与它的[后端协议文档](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol_zh_CN.md)。
+<p align="center">
+  简体中文 ｜ <a href="./README_en.md">English</a>
+</p>
 
-## 和现成 Claw 插件的差别
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=Cortico&amp;value=World%20API%20v6&amp;tone=lavender&amp;mode=dark" />
+    <img src="https://readme.sqnori.com/svg/badge?label=Cortico&amp;value=World%20API%20v6&amp;tone=lavender&amp;mode=light" alt="Cortico World API v6" />
+  </picture>
+  <a href="https://www.npmjs.com/package/cortico-world-wechat-claw">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/npm/cortico-world-wechat-claw?mode=dark" />
+      <img src="https://readme.sqnori.com/svg/npm/cortico-world-wechat-claw?mode=light" alt="npm version" />
+    </picture>
+  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=License&amp;value=MIT&amp;tone=sky&amp;mode=dark" />
+    <img src="https://readme.sqnori.com/svg/badge?label=License&amp;value=MIT&amp;tone=sky&amp;mode=light" alt="License MIT" />
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=Node&amp;value=%3E%3D22&amp;tone=mint&amp;mode=dark" />
+    <img src="https://readme.sqnori.com/svg/badge?label=Node&amp;value=%3E%3D22&amp;tone=mint&amp;mode=light" alt="Node >= 22" />
+  </picture>
+</p>
 
-| | 现成 `cortico-world-clawbot` 0.1.0 | 这个扩展 |
-|---|---|---|
-| 文本收发 | 支持 | 支持 |
-| 收图片 | 只显示 `[图片]` 占位 | 解密落到桌宠工作区的 `wechat-inbox/images/`，路径进上下文，模型支持图片时作为附件到达 |
-| 发图片 | 不支持 | `wechat_send_image`：加密上传到微信 CDN 再发；**路径必须在工作区内** |
-| 收文件 | 只显示 `[文件 名字]` 占位 | 解密落到 `wechat-inbox/files/`，保留对方给的原文名；她读得到、改得了，也能原样发回去 |
-| 发文件 | 不支持 | `wechat_send_file`：同上，带原文件名与明文长度；同样只限工作区 |
-| 上传来源 | —— | 只限工作区＋收件目录＋`sendExtraDirs`；先 `realpath` 再判定，`..` 与符号链接都绕不出去 |
-| 语音 | 占位 | 保留服务端转写。SILK 转成 WAV 后落到 `wechat-inbox/voices/`，Provider 支持时一并附上 |
-| 长文本 | 超 4000 字被拒 | 自动切成多条发送，优先在段落与句号处断开 |
-| 出站视频 | 不支持 | 按 MIME 走视频通道，微信里显示成视频而不是附件 |
-| 入站超限 | 无区分 | 超限、缺参数、下载失败三种原因分别措辞 |
-| 视频 | 占位 | 可选下载（默认关）；Provider 接受时直接附视频，否则按原逻辑抽帧拼图，失败写明原因 |
-| 网络出口 | inherit / direct / proxy | 相同，且把「配置要的出口做不到」如实报出来 |
-| 令牌失效 | 直接断开并清凭据 | 按官方约定暂停一小时后重试，只有 HTTP 401/403 才判定会话过期 |
-| 绑定面板 | 有 | 有，走内建 UI 原语，带二维码、扫码状态、验证码输入 |
+> **Cortico 分层与标签**：`kind = "world"` · `api = 6` · Tags：`im` · `unofficial-api`
 
-## 工具
+---
 
-| 工具 | 作用 |
-|---|---|
-| `wechat_send` | 回复最近一条微信消息；只能发给刚发消息的人，单条上限 4000 字 |
-| `wechat_send_image` | 把工作区里的一张图发到微信，可带一句说明；工作区外的路径直接拒绝 |
-| `wechat_send_file` | 把工作区里的一个文件发到微信，可带一句说明；同样只限工作区 |
-| `wechat_send_voice` | 把工作区或微信收件目录中的 WAV、MP3、SILK v3 发成 MP3 音频文件卡片，失败时补发文字 |
-| `wechat_speak` | 启用微信 TTS 后，将指定文字合成音频发到微信，失败时补发原文 |
-| `wechat_status` | 连接、账号、最近消息、错误、持有多少条会话令牌，以及工作区/收件目录/允许发送的目录 |
-| `wechat_events` | 按类型和时间查已归档的微信事件 |
+<!-- UNNORI-GALLERY:START -->
+<p align="center">
+  <img src="https://img.sqnori.com/readme/screenshots/wechat-claw/01-cover.webp" width="840" alt="微信 ClawBot 宣传首图" />
+</p>
+<!-- UNNORI-GALLERY:END -->
 
-| 事件 | 作用 |
-|---|---|
-| `wechat-claw.message` | 一条微信私聊消息；媒体路径在正文里，Provider 支持的媒体与文档作为附件随事件到达 |
-| `wechat-claw.link` | 绑定成功或会话过期 |
+## ✨ 核心能力
 
-## 安装
+通过微信 ClawBot（iLink）把桌宠放进你的手机微信里，出门在外也能随时随地和 Coo 一对一聊日常、传图片、发文档、听语音。
 
-设置 → 扩展 → 安装本地扩展，选这个目录；重启 Coopanion。然后在 World 页启用「微信 ClawBot」。
+- **文字、图片、文件双向收发**：入站媒体经 AES-128-ECB 解密后直接落盘在桌宠工作区的 `wechat-inbox/` 中，保留原文名并自动防覆写；Coo 读得到、改得了，也能原样发回微信。
+- **自然语义分段与公式排版**：开启分段发送后，按换行、句号与语气标点择一拆分，结合字数聊天节奏逐条发送；发送前自动把美元符号包裹的 LaTeX 公式转为可读 Unicode，并把 Markdown 列表续行合并齐整。
+- **语音双向流通与内置 TTS**：入站支持 SILK v3 转 24 kHz 单声道 WAV、微信 `#!OPUS_RAW_V1` 无损封装 Ogg Opus；出站可通过 `wechat_send_voice` 发送本地音频或转发宿主音频附件，开启 TTS（支持 OpenAI 兼容、硅基流动模型/音色查询、本机与局域网 GPT-SoVITS 自动发现）即可调用 `wechat_speak` 开口说话，失败自动补发原文兜底。
+- **按模型能力直传原生音视频，视频不支持时自动抽帧拼图**：逐条查询 `modelFacts.accepts(mime)`，Provider 支持时直接原样附送；不接受原生视频时，自动用 FFmpeg 抽 1–9 帧并按横竖屏拼成一张网格图，节省 token 又保留时间顺序。
+- **引用还原与零消耗通道诊断**：本地索引 + Core 归档 + CDN 媒体三重还原被引用消息与局部文字引用；私聊直接发送 `/状态`、`/status` 或 `/echo 内容` 即可不经过模型测量收发延迟与桌宠当前运行阶段。
+- **宿主页签轻融合面板与多语言**：WebUI「连接与工具」集微信扫码绑定、FFmpeg 按需下载、TTS 配置抽屉于一页；完整支持简体中文、英文及包外持久用户翻译槽位（`<dataDir>/wechat-claw/locales/<lang>.json`），全部落盘数据均在「数据」页签透明可查、按项清理。
 
-```bash
-cd %APPDATA%\Coopanion\extensions
-corepack pnpm add "<本地包目录，绝对路径，例如 E:\WorkShop\...\cortico-world-wechat-claw>"
-```
+> <img src="https://img.sqnori.com/stickers/Nori_idea.webp" width="58" align="left" alt="Nori 亮起小灯泡" />
+> <strong>设计小思路</strong>：本扩展独立实现，协议形状对齐腾讯官方 <code>@tencent-weixin/openclaw-weixin</code> 2.4.10 与后端协议文档；把收件箱放进工作区、把外发权限锁死在工作区内，让「收到 → 处理 → 发回」自然闭环，同时让凭据和系统文件彻底留在边界之外。<br clear="left" />
 
-这条说的是**安装本地包**要填包所在目录的绝对路径，与「发出去的文件路径」无关。
+---
 
-装好不等于启用：配置段默认 `enabled: false`，要去 World 总览激活。
+## 🚀 30 秒本地启用
 
-## 绑定
+1. **安装扩展**：在 Coopanion / Cortico WebUI 打开 **「World 扩展 → 扩展市场」** 搜索 `cortico-world-wechat-claw` 安装；或通过命令行本地安装：
+   ```powershell
+   cd %APPDATA%\Coopanion\extensions
+   corepack pnpm add "cortico-world-wechat-claw"
+   ```
+2. **启用 World**：安装后默认 `enabled: false`，在 **「World 扩展」** 页激活「微信 ClawBot」。
+3. **扫码绑定**：进入本扩展的 **「连接与工具」** 面板，点击 **「生成二维码」** 并用手机微信扫码；如手机端要求输入数字验证码，在面板输入框填写提交即可。
+4. **开始对话**：绑定成功后先在手机微信里给 ClawBot 发一条消息建立回复凭据（`context_token`），Coo 即可开始回复；重启后自动保持登录态，无需重复扫码。
 
-1. 打开「连接与工具」，在微信绑定区域点「生成二维码」。
-2. 用手机微信扫码；二维码打不开时复制面板里的链接。
-3. 手机要求输入数字时，在面板的验证码框里填写并提交。
+---
 
-绑定成功后重启不需要重新扫码，直到会话过期。一个微信号只能绑定一个 ClawBot 客户端；换号或解绑请在微信里操作。
+## 📖 核心机制与使用指南
 
-## 配置
+### 1. 收件目录与工作区闭环
 
-配置段是 `worlds.wechat-claw`。配置页按「消息投递与回复」「附件收发」「图片与视频」「微信网络」分组，最后的「调试」放置原生进度卡和原生语音条。语音合成服务在「连接与工具」的「TTS 设置」中配置。
+收到的图片、文件、视频与语音默认落盘在 `<桌宠工作区>/wechat-inbox/`：
 
-| 键 | 默认 | 说明 |
-|---|---|---|
-| `enabled` | `false` | 是否挂载本 World；打开后尝试用已保存的凭据连接 |
-| `networkMode` | `inherit` | `inherit` 跟随 Coopanion 的代理；`direct` 直连；`proxy` 用 `proxyUrl` |
-| `proxyUrl` | 空 | `proxy` 模式的 HTTP/HTTPS 代理，例如 `http://127.0.0.1:7890` |
-| `forceIpv4` | `false` | `direct`/`proxy` 下强制 IPv4 |
-| `inboundTrigger` | `debounce` | 微信消息投递方式。保存后对后续入站事件生效 |
-| `receiveImages` | `true` | 收图时下载并交给模型 |
-| `receiveFiles` | `true` | 收文件时下载，Provider 接受实际 MIME 时附在消息中 |
-| `receiveVideos` | `false` | 收微信视频消息时下载（体积大，默认关）；原生理解也需开启 |
-| `receiveVoices` | `true` | 下载语音并将 SILK 转成 WAV |
-| `maxInboundMediaMb` | `20` | 单条入站与出站媒体上限。转换后的 WAV 超限时保留 SILK 原件 |
-| `inboxDir` | 空 | 收件目录。留空＝桌宠工作区下的 `wechat-inbox`；相对路径按工作区解析。改完要重启 |
-| `sendExtraDirs` | 空 | 额外允许发到微信的目录，一行一个（分号、逗号也行）。留空时只有工作区（与收件目录）能发 |
-| `ffmpegSource` | `auto` | 视频抽帧用哪份 ffmpeg：`auto` 先 PATH 再用面板装的那份、`path` 只用 PATH、`off` 不抽帧 |
-| `videoFrames` | `4` | 每条视频抽几帧（上限 9），抽完拼成一张图；0 表示不抽 |
-| `imageMaxMb` | `16` | 单图体积上限，超了先压缩，压不了就不附 |
-| `imageMaxEdge` | `4096` | 单图最长边上限，超了先缩小 |
-| `imageMaxCount` | `10` | 一次事件投递最多附几张图 |
-| `ffmpegProxyUrl` | 空 | 下载 ffmpeg 用的代理；留空直连（不继承只给模型用的那条代理） |
-| `segmentEnabled` | `true` | 分段发送：一次回复拆成多条微信消息 |
-| `segmentPace` | `1` | 聊天节奏，0～10；越大停顿越久，0 不等待 |
-| `segmentMaxParts` | `8` | 语义段数达到此阈值就恢复完整原文，仅按 4000 字上限分条。0 使用默认值，旧配置大于 8 时按 8 执行 |
-| `segmentMaxTotalSec` | `30` | 累计等待上限，到点不再等但剩下的照常发完 |
-| `nativeVoiceEnabled` | `false` | 「试用微信原生语音条」开关，保存即时生效 |
-| `ttsEnabled` | `false` | 启用 `wechat_speak` |
-| `ttsProtocol` | `openai` | `openai` 为 OpenAI 兼容接口，`gpt-sovits` 为大肥鱼 GPT-SoVITS 公开语音接口 |
-| `ttsBaseUrl` | 空 | TTS 服务地址 |
-| `ttsModel` | 空 | TTS 模型名 |
-| `ttsVoice` | 空 | TTS 声音名 |
-| `ttsSpeed` | `1` | TTS 语速，范围 0.25–4 |
-
-`bot_token`、同步游标和 `context_token` 都在 `<dataDir>/wechat-claw/`，不进配置、不进日志、不进事件 `meta.raw`。
-**它们在工作区外面，所以发不出去**——`wechat_send_image` / `wechat_send_file` 只接受工作区内的路径（见下）。
-
-## 收来的文件落在哪
-
-收到的图片、文件、视频、语音直接落进**桌宠工作区的收件目录**：
-
-```
+```text
 <工作区>/wechat-inbox/
 ├── images/     wx-image-20261108-144219.png
-├── files/      报告-20261108-144219.pdf     ← 原文名在前，时间戳在后
+├── files/      报告-20261108-144219.pdf       ← 保留原文名在前，撞名自动加 -2 / -3
 ├── videos/     wx-video-20261108-144219.mp4
 ├── voices/     wx-voice-20261108-144219.wav
-└── .derived/   压缩后的图、视频拼图（中间产物）
+└── .derived/   压缩图片、视频拼图与引用恢复临时文件（可在「数据」页签一键清空）
 ```
 
-工作区是哪个目录，按框架自己的解析顺序猜：`config.json` 的 `paths.memory` 优先，其次探测
-`<部署目录>/workspace`（Coopanion 的 Coo 用这个），再退到 `memory`。`wechat_status` 会如实报出
-实际用的 `workspace`、`inbox` 和允许发送的目录，`wechat-claw` 的环境提示词里也写着收件目录的绝对路径。
+- 写入使用独占标志 `wx`，绝不覆盖已有文件；外来文件名经 `safeFileName` 过滤路径穿越、非法字符与 Windows 保留名。
+- 若工作区已存在 `.gitignore`，启动时自动幂等追加 `wechat-inbox/`，避免大体积媒体撑爆工作区 Git 历史。
+
+### 2. 语义分段、聊天节奏与回复额度
 
-放在这里而不是插件自己的数据目录，是因为**桌宠要伸手去够**：它读得到、改得了、也能原样发回去。
-文件名保留对方给的原文名，撞名时退到 `-2`、`-3`，从不覆盖已有文件。
+| 文本特征 | 拆分依据 | 分隔符处理 |
+| :--- | :--- | :--- |
+| 含换行 `\n` | 仅按换行拆（同时剥离段尾句号） | 删除换行与段尾句号 |
+| 无换行，含句号 `。．.` | 仅按句号拆（保护小数、域名与路径） | 删除句号 |
+| 均无，含 `！？!?…～~` 或省略号 | 仅按情绪标点拆（连续符号整串保留） | **保留**在段尾 |
+| 均无 | 整条发送 | — |
 
-工作区如果是一个 Git 仓库（Coopanion 的 Coo 就是），启动时会把 `wechat-inbox/` 追加进工作区的
-`.gitignore`——十几 MB 的视频进版本历史没有意义。**只在 `.gitignore` 已存在时追加**，且幂等。
+- 语义段数达到 `segmentMaxParts`（默认且最大为 `8`）或剩余回复额度不足时，自动取消语义分段恢复完整原文，仍按微信单条 `4000` 字上限分条。
+- 每个 `context_token` 本地按 `10` 条管理共享回复额度（文字、媒体、说明与试验进度卡共用），重启后保留计数；额度不足时在发送前提前拒绝，避免只发出一半。
+- 「聊天节奏」（`segmentPace`，默认 `1`）：`0–20` 字与超 `300` 字立即发送，`21–80` 字停顿 `0.6s × 倍率`，`81–300` 字停顿 `1.4s × 倍率`，达到 `segmentMaxTotalSec` 后剩余消息连续发完。
 
-## 发出去只能取工作区里的文件
+### 3. 语音、TTS 与音视频理解
 
-这是本扩展的安全边界：`wechat_send_image` 和 `wechat_send_file` 只接受**工作区、收件目录，
-以及 `sendExtraDirs` 里额外放行的目录**内的路径。
+- **入站语音**：按真实文件头识别编码（修复部分 `#!OPUS_RAW_V1` 被标为 MP3 的情况），SILK v3 经 `silk-wasm` 转 24 kHz WAV，微信裸 Opus 无损封装 Ogg Opus；同时保留微信服务端转写文本。
+- **出站音频与 TTS**：
+  - `wechat_send_voice` 支持工作区/收件目录中的 WAV、MP3、SILK v3 或宿主音频句柄（`log:` / `mem:`），默认发 MP3 文件卡片，可在「调试」组热开启试验性原生语音条。
+  - 在「连接与工具」打开 **「TTS 设置」** 抽屉即可配置 OpenAI 兼容接口（支持硅基流动查询可用模型与预置/自定义音色）或点击 **「发现本机与局域网服务」** 接入大肥鱼 GPT-SoVITS；密钥写入部署 `.env`，绝不进 `config.json`。
+- **图片闸门与视频抽帧**：
+  - 图片默认安全线 `16 MB / 4096px / 单次 10 张`；超限时若 FFmpeg 可用则自动缩放并按 JPEG 质量 `3 → 6 → 9` 降质，仍超限或无 FFmpeg 时如实说明原因，绝不静默丢图。
+  - Provider 不接受原生视频时，按 `videoFrames`（1–9 帧）抽帧拼成单张网格图（横屏网格、竖屏横排）。FFmpeg **绝不自动静默联网**，仅在面板点击「下载」后从 `ffmpeg-static` 下载至 `<dataDir>/wechat-claw/bin/` 并跑 `-version` 实测校验。
 
-理由很实在：模型能被说服。原来把本机任意路径交给它，等于把 `auth.json`、`context-tokens.json`、
-浏览器 cookie 一起交出去。现在这些文件在工作区外面，边界一挡就拿不到了。
+### 4. 网络出口、引用还原与通道诊断
 
-- 判断前先做 `realpath`，所以 `..` 和符号链接都绕不出去。
-- 拒绝时回执会列出允许的目录和收件目录，模型照着调整路径即可，不需要反复试错。
-- 确实要发工作区以外的素材，把目录写进 `sendExtraDirs`；每加一个，能发出去的东西就多一片。
+- **独立网络出口**：`networkMode` 支持 `inherit`（跟随宿主代理）、`direct`（绕过模型代理直连微信）、`proxy`（指定代理），可配合 `forceIpv4` 规避 IPv6 异常；FFmpeg 下载另设独立 `ffmpegProxyUrl`（留空直连）。
+- **状态同步与诊断指令**：微信触发的轮次会在等待模型和执行工具时自动刷新「对方正在输入」；私聊发送 `/状态`、`/status` 或 `/echo 内容` 不调用模型即可查看收信延迟、排队耗时与桌宠当前阶段。
 
-收来的文件在工作区里，所以「收到 → 改 → 发回」这条路是通的，不需要额外放行任何目录。
+> <img src="https://img.sqnori.com/stickers/Nori_peek.webp" width="58" align="left" alt="Nori 扶墙探头" />
+> <strong>小技巧</strong>：在「连接与工具」扫码时如果二维码失效或刷不出来，直接点「重新生成」即可即时换新码；提交手机端数字验证码也会立刻唤醒轮询，不必干等。<br clear="left" />
 
-## 分段发送
+---
 
-`wechat_send` 在分段前转换美元符号包裹的 LaTeX 公式，并把列表项的缩进续文合并到对应标题行。公式尽量转成 Unicode，复杂命令保留可读文本。代码围栏、行内代码与普通金额保留。列表项之间的换行继续参与语义分段。
+## 🛡️ 隐私边界与安全防护
 
-微信里一次吐一大段不像人说话。打开分段发送后，一次回复会拆成几条，一条一条发，条与条之间停顿。
+> <img src="https://img.sqnori.com/stickers/Nori_plead.webp" width="58" align="left" alt="Nori 拜托提醒" />
+> <strong>平台与安全提示</strong>：微信 ClawBot 属于非公开第三方协议通道（<code>unofficial-api</code>），条款、额度与可用性可能随平台调整变化；仅支持一对一私聊且无法主动发起会话，回复依赖对方最近一次消息带回的 <code>context_token</code>（约 24 小时有效）。<br clear="left" />
 
-**拆分只算一次**，不会拆两次：
+| 边界项 | 实际保护措施 |
+| :--- | :--- |
+| **外发文件目录边界** | `wechat_send_image` / `wechat_send_file` 仅放行工作区、收件目录与 `sendExtraDirs`；检查前先做 `realpathSync.native`，拦截 `..` 与符号链接逃逸，后续读取复用同一规范化路径。`wechat_send_voice` 仅限工作区与收件目录。 |
+| **凭据与密钥隔离** | `bot_token`、同步游标与 `context_token` 存于 `<dataDir>/wechat-claw/`（位于工作区外，模型无法通过发送工具读取或上传），不进 `config.json`、日志或事件 `meta.raw`；TTS API Key 经 `ctx.storeSecret` 存于部署 `.env`。 |
+| **单人收发锁死** | 入站严格比对 `auth.userId`，丢弃非绑定用户及群消息；出站收件人钉死在绑定记录的 `userId`，不随外部消息漂移。 |
+| **联网与写入克制** | 默认 `enabled: false`、`receiveVideos: false`、`ttsEnabled: false`；FFmpeg 仅在操作者点击下载按钮时联网；局域网 GPT-SoVITS 扫描仅在点击「发现本机与局域网服务」时触发私有网段 `9880`/`9883` 探测。 |
+| **落盘透明可控** | `webUi().storage` 如实声明 `derived-cache`、`quote-index`、`ffmpeg-bin`、`credentials` 四项存储，可实时查看占用并按项清理；清理缓存或解绑均不会删除用户自定义翻译目录 `<dataDir>/wechat-claw/locales/`。 |
 
-| 文本里有 | 按什么拆 | 分隔符 |
-|---|---|---|
-| 换行 `\n` | 只按换行 | 删掉 |
-| 没有换行，有句号 `。．.` | 只按句号 | 删掉 |
-| 都没有，有 `！？!?…～~` 或 ASCII 省略号 | 只按这些 | **保留** |
-| 都没有 | 整条发 | —— |
+---
 
-换行和句号同时出现时（「三层：\n第一。\n第二。」），按换行拆完就结束，**不会再多拆一次**；
-但紧挨换行的段尾句号会一并去掉，所以发出去是「第一」「第二」，段内的句号保留。
+## 🧩 Cortico 契约、Tags 与 Philosophy 对齐
 
-**为什么删句号**：微信里带句号显得生硬，像在写公文，真人不这么打字。`！？…～` 留着，因为那是语气。
+- **契约声明**：`cortico.kind = "world"`、`cortico.api = 6`，提供机器核验的自描述文件 `describe.json`（7 个工具、2 条事件、1 份环境提示词）与 12 位内容哈希 WebUI 产物；所有操作者界面通过 `cortico/core/language.ts` 的 `pick()` 渲染，不跨界读写其他 World 或 Bot 的 Memory。
+- **Cortico Tags 依据**：
+  - `im`：接入即时通讯通道，收发私聊消息与媒体。
+  - `unofficial-api`：接入微信 ClawBot（iLink）通道，属于平台未向任意第三方开放的接口，按官方 `TAGS.md` 如实声明。
+- **Philosophy 三原则真实落点**：
+  - **面向未来设计**：通过 `modelFacts.accepts(mime)` 实时查询当前 Provider 的多模态能力，模型一旦支持原生音视频自动直传；视频抽帧拼图仅作为不支持原生视频时的显式回退（`fallback`）。
+  - **最小先验干预**：只在安全红线（目录边界 `checkSendable`、回复额度硬上限、上游图片硬限制）执行机械拦截，且每次拒绝都在回执里如实列明原因与允许目录；其余对话节奏、何时回复、外发前是否确认完全留给模型自主判断。
+  - **诚实的认知论**：入站事件正文、附件状态与 `wechat_status` 只报告可验证事实（文件尺寸、落盘路径、转码/压缩/省略原因、收信耗时）；没有 FFmpeg 或附件超限时明确写入 `[未附：…]`，绝不假装看过视频或替 Coo 编造主观情绪。
 
-**连续符号完整保留**：`~♡`、`……`、`......`、`？！`、`!!!` 等只在整串末尾切一次，尾随的爱心、emoji 和右引号跟着前一句。符号之间只有空格时也一起保留，例如 `好呀~♡ ......再说` 会发成「好呀~♡ ......」「再说」。
+---
 
-**ASCII `.` 有额外保护**：单个点只在后面跟空白或位于结尾时才当句号。所以 `3.14`、`docs.nonebot.dev`、`report.2026.11.md` 不会被切坏。连续两个及以上的点按省略号保留，换行前也不会删掉；`../`、`..\` 这类路径片段不参与省略号分段。
+## ⚙️ 常用配置项
 
-语义段数**达到** `segmentMaxParts` 时取消语义分段，保留预处理后文本的换行和标点。按语义拆出的多条消息会用尽或超出剩余额度时，同样发送预处理后的完整文本。超过微信单条 4000 字时仍按长度分条。累计等待超过 `segmentMaxTotalSec` 后，其余消息连续发送。
+配置段为 `worlds.wechat-claw`，WebUI 按用途分为 5 组（TTS 服务与密钥在「连接与工具」抽屉中单独配置）：
 
-扩展按复现中的 10 条为每个 `context_token` 设置本地发送上限。文字、媒体和附件说明每成功发出一条都计入同一额度，重启后保留计数。发送前会核对剩余条数，完整内容发不下时会提前拒绝这次调用。收到 `ret=-2 prepare failed` 时会停用这次使用的凭据，报告已发送条数，等对方发来带新凭据的消息再恢复回复。
+| 分组 | 配置键 | 默认值 | 热生效 | 说明 |
+| :--- | :--- | :--- | :---: | :--- |
+| 消息投递与回复 | `inboundTrigger` | `debounce` | ✅ | 投递方式：`debounce` / `flush` / `preempt` / `interrupt` / `piggyback` |
+| 消息投递与回复 | `imageCaptionWindowSec` | `0` | ✅ | 纯图片等待补充说明秒数（`0–5`，`0` 为关闭） |
+| 消息投递与回复 | `segmentEnabled` | `true` | ✅ | 按换行、句号、语气标点语义分段发送 |
+| 消息投递与回复 | `segmentPace` / `segmentMaxParts` / `segmentMaxTotalSec` | `1` / `8` / `30` | ✅ | 聊天节奏倍率（`0–10`）、分段取消阈值（最大 `8`）与累计停顿上限（秒） |
+| 附件收发 | `receiveImages` / `receiveFiles` / `receiveVoices` / `receiveVideos` | `true` / `true` / `true` / `false` | ✅ | 各类入站媒体下载开关 |
+| 附件收发 | `maxInboundMediaMb` | `20` | ✅ | 单条入站与出站媒体体积上限（MB） |
+| 附件收发 | `inboxDir` / `sendExtraDirs` | 空 / 空 | ❌ / ✅ | 收件目录（默认 `<工作区>/wechat-inbox`）；额外允许外发的目录列表 |
+| 图片与视频 | `imageMaxMb` / `imageMaxEdge` / `imageMaxCount` | `16` / `4096` / `10` | ✅ | 图片投递闸门（体积 MB、最长边像素、单次张数） |
+| 图片与视频 | `videoFrames` / `ffmpegSource` / `ffmpegProxyUrl` | `4` / `auto` / 空 | ✅ / ❌ / ❌ | 视频抽帧数（`0–9`）、FFmpeg 来源（`auto`/`path`/`off`）与下载专用代理 |
+| 微信网络 | `networkMode` / `proxyUrl` / `forceIpv4` | `inherit` / 空 / `false` | ❌ | 微信网络出口（`inherit`/`direct`/`proxy`）、代理地址与强制 IPv4 |
+| 调试 | `nativeProgressEnabled` / `nativeVoiceEnabled` | `false` / `false` | ✅ | 试验性微信任务进度卡与原生语音条开关 |
 
-「聊天节奏」控制每条消息发送前的停顿，默认 1：
+> **自定义第三方界面翻译**：本扩展内置简体中文与英文，其余 Cortico 支持语种可在 `<dataDir>/wechat-claw/locales/<lang>.json`（如 `ja.json`）放入平铺 JSON 覆写，升级扩展永不丢失，格式错误或占位符不匹配时自动安全回退。
 
-| 每个语义段的字数 | 停顿 |
-|---|---|
-| 0～20 | 立即发送 |
-| 21～80 | 0.6 秒 × 聊天节奏 |
-| 81～300 | 1.4 秒 × 聊天节奏 |
-| 超过 300 | 视作未能断句，立即发送，包括按 4000 字拆出的各条 |
+---
 
-达到分段阈值或关闭分段时不等待。旧的 `segmentDelayMode`、`segmentDelayFixedSec`、`segmentDelayMinSec`、`segmentDelayMaxSec` 不再使用，已有配置可删除；没有 `segmentPace` 时使用默认值 1。
+## 🧰 全部暴露工具、推送事件与本地验证
 
-不想要就在配置页关掉「分段发送」。
+<details>
+<summary>📋 展开查看 7 个暴露工具、2 条推送事件与本地验证命令</summary>
 
-## 出站音频与 TTS
+### 暴露工具（7 个）
 
-`wechat_send_voice` 接收工作区或微信收件目录内的绝对路径。默认上传 MP3 音频文件卡片（`media_type: 3`、`item.type: 4`）。已有 MP3 原样上传，WAV（单声道或立体声 PCM/浮点）与 SILK v3 在本地转成 MP3，无需 ffmpeg。消息里的 CDN 引用取自实际上传响应头 `x-encrypted-param`。
+| 工具名 | 权限标签 | 说明 |
+| :--- | :--- | :--- |
+| `wechat_send` | `speak` | 回复绑定的微信用户；超 4000 字自动分段，支持语义分段与 LaTeX 转换 |
+| `wechat_send_image` | `speak` | 发送允许目录内的本地图片，可选附带先行说明文字 |
+| `wechat_send_file` | `speak` | 发送允许目录内的本地文件（图片/视频自动走对应原生通道） |
+| `wechat_send_voice` | `speak` | 发送工作区/收件目录音频或宿主 `log:`/`mem:` 音频句柄，默认 MP3 卡片，失败补发文字 |
+| `wechat_speak` | `speak` | 启用 TTS 时将文字合成为语音发送到微信，失败自动补发原文 |
+| `wechat_status` | `read`, `snapshot` | 查询连接状态、允许目录、实时 Provider MIME 能力、收信耗时与最近附件投递结果 |
+| `wechat_events` | `read` | 按事件类型（支持 `*` 通配）与 ISO 8601 时间段查询已归档的微信消息 |
 
-也可用 `blob` 参数发送 Core 已保存的音频，接受 `log:`、`mem:` 句柄或 `[blob …]` 回执行。例如先调用 `sovits_speak(silent: true)`，再把回执里的音频句柄传给 `wechat_send_voice`。每次调用在 `path` 和 `blob` 中选一项，仍需可用的微信回复额度。
+### 推送事件（2 条）
 
-打开「试用微信原生语音条」后优先将音频编码为 24 kHz、16-bit、单声道腾讯 SILK，用 `media_type: 4` 上传并发送 `type: 3` 的 `voice_item`。接口接收后的显示、播放以手机端为准。原生转码或上传失败、发送被明确拒绝时，自动改发 MP3。
+| 事件 `type` | 默认触发档位 | 说明 |
+| :--- | :--- | :--- |
+| `wechat-claw.message` | `debounce`（可热配置） | 微信私聊入站消息，正文带时间与本地媒体路径，支持附件与视频拼图 |
+| `wechat-claw.link` | `flush` | 绑定状态变化（绑定成功、主动解绑或会话过期） |
 
-音频处理、上传或明确发送失败时，`wechat_send_voice` 补发 `fallback_text` 提供的转写或说明，留空时发送失败提示。`wechat_speak` 在合成或音频发送失败时补发原文。补发文字使用同一回复凭据和剩余额度。凭据失效、耗尽、工具取消或发送结果不确定时，工具返回失败原因。
-
-打开「连接与工具」里的「TTS 设置」，在同一个抽屉里填写开关、服务地址、模型、声音、语速和 API Key。普通设置与 API Key 分别保存，保存后即时生效。也可为部署设置 `WECHAT_CLAW_TTS_API_KEY`。`wechat_speak(text)` 将文字提交至该服务生成临时 MP3，走同一条音频发送路径，随后清理临时文件。
-
-使用硅基流动时，保存 API Key 后可点「获取模型」，列表只显示账号可见且官方文档确认支持合成的型号。选好模型再点「获取音色」，即可选择官方预置或账号中属于该模型的自定义音色。其他服务仍可手动填写。服务地址也接受末尾为 `/chat/completions` 的兼容接口地址。
-
-使用大肥鱼 GPT-SoVITS 时，先在服务端打开「开放本机语音接口」，再在这里点击「发现本机与局域网服务」。单项结果会直接填入配置，多项结果可从下拉框选择。按「保存设置」生效。大肥鱼默认只监听本机，其他设备需要通过局域网地址提供该公开接口。发现仅在点击按钮后检查本机及当前私有 IPv4 网段的 `9880`、`9883` 端口，也会检查已填写的本机或私网地址。自定义地址或需要令牌的服务可以手动添加，密钥按服务地址单独保存。模型与音色留空时使用服务默认值。合成通过 HTTP `/audio/speech` 返回 WAV，再转成微信音频文件，全程无需调用其他 World 工具。
-
-## 视频抽帧
-
-入站文件按可确认的文件头识别 PDF、图片、音频和视频容器；无法确认时使用文件名或微信语音编码提供的类型。每次收件都调用宿主的 `modelFacts.accepts(实际 MIME)`，随当前模型、Provider 协议和输入开关变化。支持时通过事件 `blobs` 提交实际字节、MIME 与文件名。音频会尝试同格式的 MIME 别名，例如 MP3 的 `audio/mpeg`、`audio/mp3` 和 `audio/mpga`。
-
-可调用 `wechat_status`，传入 `{"mimes":["video/mp4","audio/wav","application/pdf"]}` 查看 `inputSupport`。`accepted` 是当前 Provider 的类型判断，`error` 表示查询失败；`receive` 是本扩展的下载开关。`lastInboundAttachments` 与事件的 `meta.media` 记录每份文件交给 Core 时的结果：`native` 为原样附件，`frames` 为视频拼图，`omitted` 为未附，原因在 `notes`。这不代表上游已经成功理解文件；字节、总请求大小等仍由 Provider 和上游校验。
-
-OpenCode 原生 Gemini 会将支持的音频、视频、PDF 等附件编码到请求的 `contents[].parts[].inlineData`。请先在 OpenCode 获取模型列表以更新格式声明，并确认所需输入类型未关闭。微信视频消息还需在本扩展打开「收视频」，文件通道发送的视频由「收文件」控制。标准 MP3 等音频按原字节投递。微信下发的 `#!OPUS_RAW_V1` 语音先无损封装为 Ogg Opus，SILK v3 转为 WAV。遇到未知编码或特征数据时保留文件和转写，并说明未附原因。
-
-OpenCode Provider 必须包含 Gemini 工具回执附件保留修复：Core 将外部事件投递为工具回执，旧版转换只发送回执文字，即使 World 已提供 `blobs`，生成请求时仍会丢失媒体。仅更新本扩展不能修复 Provider 内部的这一步。
-
-当前 Provider 接受视频的实际 MIME 时，直接将视频作为事件附件交给 Core，不抽帧，也不需要 ffmpeg。只有 Provider 不接受视频时才走下面的抽帧流程。微信文件通道收到的 `.mp4`、`.mov` 等视频同样处理。
-
-视频抽帧要 ffmpeg，但扩展不把它打进包里，**也绝不悄悄下载**。
-
-### 装 ffmpeg
-
-在「连接与工具」的 FFmpeg 区域点「下载」才会联网。
-
-- 从 `ffmpeg-static` 的 GitHub Releases 下静态构建：压缩包约 27 MB，解压后约 77 MB。
-- 装在 `<dataDir>/wechat-claw/bin/`，**不改系统 PATH**——悄悄改全局环境变量会影响其他程序，卸载扩展后还会留下垃圾。
-  想手动加 PATH 的话，面板上有「复制路径」。
-- 下载完跑一次 `ffmpeg -version` 才算成功，跑不通就删掉并如实报告，不靠文件名或大小猜。
-- 面板能看进度、取消、删除已下载的那份。
-
-### 用哪一份
-
-`ffmpegSource` 决定：
-
-- `auto`（默认）：先找系统 PATH，找不到就用面板装的那份。
-- `path`：只用 PATH 里的，面板装的那份不会被使用。
-- `off`：不抽帧。
-
-### 下载走哪条网络
-
-ffmpeg 的源在 GitHub，和微信域名不是一回事。Coopanion 注进环境变量的代理只服务模型端点，
-拿它连 GitHub 会直接失败，所以下载单独配出口：`ffmpegProxyUrl` 留空表示直连，填了就那个代理。
-
-**没有可用 ffmpeg 时不会假装看过视频**：正文会写明 `[视频帧未抽取：…]`，模型据此不去描述画面。
-
-### 拼图而不是散图
-
-抽出的帧会**拼成一张图**，不是发好几张。4 份图片输入变成 1 份，token 省四分之三；模型看到的也是
-时间相邻的画面，更容易判断「中间发生了什么变化」。
-
-布局按帧数和视频方向自动推导：
-
-| 视频方向 | 4 帧 | 6 帧 | 9 帧 |
-|---|---|---|---|
-| 横屏 | 2×2 田字格 | 3×2 | 3×3 |
-| 竖屏 | 4×1 横排 | 6×1 | 9×1 |
-
-正文会写明顺序（例如「2列×2行，从左上到右下按时间顺序」）、原视频分辨率、每格实际尺寸——
-模型据此知道画面被压到多小、细节还剩多少。
-
-**帧数越多代价越大**：ffmpeg 解码与拼接更慢（9 帧明显比 4 帧慢），每格画面也被压得越小、细节丢得越多。
-4 帧够看清「视频在讲什么」，想追踪连续动作才往上加。上限 9 帧。
-
-## 图片与视频的投递闸门
-
-上游 Provider 对图片有硬限制（DeepSeek：单边 ≤8192、单图 ≤32 MB、连续 ≤15 张）。
-超过就整条请求被拒，用户看到的是 HTTP 400 和「发送了不支持的图片」。所以这里在交给模型之前先拦一道。
-
-安全线比上游更严：**16 MB / 4096 像素 / 单次 10 张**。
-
-| 情况 | 处理 |
-|---|---|
-| 都在范围内 | 原样附上 |
-| 超限且**已装 ffmpeg** | 缩到最长边 4096，再按 JPEG 质量 3→6→9 逐级降质，每级重查体积 |
-| 超限且**没装 ffmpeg** | 不附 |
-| 压不下去 | 不附 |
-| 超出数量额度 | 不附 |
-
-**丢弃一定说明原因**，绝不静默吞掉——否则用户会以为消息丢了：
-
-```
-[图片未附：体积 23.4 MB，超过 16 MB 上限]
-[图片未附：尺寸 8192×6144，最长边超过 4096 像素]
-[图片未附：超出本次投递 10 张的上限，这是第 11 张]
-[图片未附：体积 23.4 MB，超过 16 MB 上限，且没有 ffmpeg 可压缩]
-[图片未附：尺寸 6000×4000，最长边超过 4096 像素，压缩后仍超标]
-```
-
-压成功了也会写：`[图片 尺寸 6000×4000，最长边超过 4096 像素，已压缩为 284 KB]`。
-
-数量额度**一次事件投递里累计**，图片消息和视频拼图一起算。
-
-## 网络
-
-Coopanion 启动 Core 时会把系统代理写进 `HTTP_PROXY`/`HTTPS_PROXY`，那条代理是给模型端点用的。
-微信域名走同一条代理时常常连不上，表现为 `UND_ERR_CONNECT_TIMEOUT`。
-
-三种出口：
-
-- `inherit`（默认）：跟随 Coopanion 的代理。
-- `direct`：扩展自己建直连，绕过代理；适合代理只给模型用的情况。
-- `proxy`：用 `proxyUrl` 指定的代理；适合必须走代理才能访问腾讯域名的情况。
-
-网络设置在「配置」的「微信网络」中，修改后需重启 World。`wechat_status` 会显示当前生效的出口。
-
-## 媒体怎么走
-
-出站（Coo 发图/发文件）：**先过路径边界**（只许工作区）→ 读本地文件 → 申请上传参数（明文大小与 MD5）→
-AES-128-ECB 加密 → POST 密文到微信 CDN → 从响应头 `x-encrypted-param` 取下载参数 → 发一条图片或文件消息。
-说明文字作为独立文本消息先发，与官方发送端一致。
-
-入站（对方发图/发文件）：用 `media.aes_key`（或图片的 `aeskey` 明文十六进制）解密 →
-落到 `<工作区>/wechat-inbox/{images,files,videos,voices}/`（原文名 + 时间戳）→ 路径写进事件正文 →
-模型接受该 MIME 时字节作为附件随事件到达。
-
-能力查询使用 WorldHost 的 `modelFacts.accepts(mime)`，每条消息读取当前 Provider，不按模型名字猜能力。文件通道里的图片、音乐、视频和 Provider 接受的文档也会附上。图片仍经过体积、尺寸和数量限制，语音按落盘后的实际 MIME 判断是否附上。不支持的编码或文件、读取失败与图片超限都会取消该附件，并把原因写进正文供桌宠告知用户。
-
-附件由 Core 和 Provider 转成上游请求。Provider 的 MIME 声明与请求实现必须同时支持该格式；上游拒绝请求时由 Core 显示具体错误，World 不在后台另发模型请求或重试。仅上游模型增加能力、Provider 仍声明只收图片时，原生音视频不会启用。
-
-## 最近消息与收信延迟
-
-最近消息徽章按部署时区显示，例如 `11/16 16:37`。时间保存在部署数据目录的 `wechat-claw/status.json`，重启后恢复；旧版没有该文件时从当前绑定用户的归档事件恢复。解绑会清除状态。
-
-长轮询的 35 秒是请求等待上限，有消息时由服务端提前返回。默认「合并后投递」由 Core 的 `batching` 配置控制，本地 Cortico 默认静默等待 2.5 秒，连续收到消息时合批最长等待 15 秒。可在配置页的「微信消息投递方式」下拉框修改，保存后无需重启 World。
-
-「图片等待补充说明」是独立设置，默认 `0` 秒（关闭）。例如设成 `2` 秒后，只有纯图片消息先等，窗口内收到紧接的文字就把图片和说明一起投递；到期只投递图片。语音、文件或斜杠指令会先放行待投图片，再按正常路径处理。图片组使用你选中的投递方式，包括 `preempt`、`interrupt` 和默认的 `debounce`；文字单发时没有这层等待。
-
-在绑定的微信私聊里发送 `/状态`（或 `/status`）可查看通道耗时和桌宠当前阶段；`/echo 内容` 会一并回显。指令不调用模型，与正常回复共用额度。默认关闭的「试用微信任务进度卡」只为微信触发的较长工具任务尝试发送一组通用进度，不转发工具名称、参数或结果。卡片显示以手机端为准，额度不足时跳过。
-
-微信消息实际进入桌宠处理后，等待模型或执行工具时会每隔约 5 秒续发「对方正在输入」。回复发完、任务失败、被打断或本轮结束时停止。两分钟没有观察到新的运行阶段或工具变化时也会关闭；提示能辅助判断扩展是否仍在维持本轮，不能单凭它判断模型是否卡住。
-
-微信引用按绑定账户和会话查找。扩展先用本地索引（最多 500 条、保留 30 天），未命中时从 Core 最近 500 条同会话事件恢复归档文字和附件。引用自带微信 CDN 下载参数时也可以取回。引用附件遵循当前接收设置、体积限制与 Provider 能力，`wechat_status.lastInboundAttachments` 中用 `quoted: true` 标记。无法附入时，已保存的文件仍可按正文里的路径读取。微信只给 ID 且没有可用历史时，正文会提示无法还原。
-
-| 投递方式 | 配置值 | 行为 |
-|---|---|---|
-| 合并后投递（默认） | `debounce` | 短暂等待，将连续消息合成一批 |
-| 立即投递 | `flush` | 立即放行积压，当前轮继续运行 |
-| 抢占尚未输出的回复 | `preempt` | 立即投递，可取消尚无外部输出且未在执行工具的模型轮 |
-| 打断当前轮 | `interrupt` | 立即投递并停止当前轮，已发出的回复保留 |
-| 随下一批投递 | `piggyback` | 消息入队，等其他事件唤醒 |
-
-媒体下载、压缩和视频抽帧在入站处理里依次执行，处理结束后才继续轮询，较大媒体会拖慢后续消息。原生视频路径跳过抽帧，减少这部分处理。`wechat_status.lastInboundTiming`、事件 `meta.timing` 与「微信入站消息已处理」日志分别提供：
-
-- `receivedAt`：这一批长轮询响应到达本机的时间。
-- `receiveDelayMs`：微信消息时间到响应到达的差值，包括服务端、网络与上一次轮询前的等待；两端时钟偏差也会影响它。
-- `queueMs`：同一批消息在本地开始处理前的排队时间。
-- `processingMs`：保存状态、下载和准备附件所用的时间，不含 Core 合批与模型响应。
-
-排查微信听写消息时，先查看「收到 N 条微信消息」。异常结构会额外输出「未识别的微信入站结构」，包含跳过原因、类型、已知字段的数据形状和未知字段数量。日志省略消息正文、账号、下载引用和令牌。枚举缺失或未知时，会尝试从已有 `text_item.text` 或 `voice_item.text` 读取文字。
-
-正文里的图片尺寸读自落盘文件本身（JPEG 的 SOF 段、PNG 的 IHDR 等）。微信消息里的
-`thumb_width` / `thumb_height` 是缩略图尺寸，普遍只有 210 像素宽，和真图差一个数量级，
-所以不用它。
-
-## 限制
-
-- 只支持 1v1 私聊；没有群聊、好友列表、朋友圈、转账或红包。
-- 只能回复，不能主动发起会话。回复需要对方最近一条消息的 `context_token`，约 24 小时后失效。
-- **只能发工作区里的文件**。要发外面的素材，先把目录写进 `sendExtraDirs`，或把文件复制进工作区。
-- 单条文本上限 4000 字；更长的回复由扩展自动分条，断行优先落在段落与句号上。
-- 微信 SILK v3 语音通过 `silk-wasm` 转成 24 kHz、16-bit、单声道 WAV，无需 ffmpeg。解码失败或 WAV 超过单条媒体上限时，保存原始 `.silk`。转写来自微信的 `voice_item.text`，Provider 接受落盘音频的 MIME 时一并附上。
-- Provider 不接受原生视频时，抽帧需要 ffmpeg；没有可用 ffmpeg 时不抽帧，正文会写明。不做本地音频转写。
-- 微信 ClawBot 是腾讯面向 OpenClaw 的官方通道，不是面向任意第三方 agent 的公开 SDK。条款、灰度范围、额度与接口都可能变化；发布前请核对当前条款。这个扩展不是腾讯或 Coopanion 的官方扩展。
-
-## 开发
+### 本地开发与验证命令
 
 ```powershell
 corepack pnpm install
-corepack pnpm typecheck
-corepack pnpm exec tsc -p tsconfig.web.json --noEmit
-corepack pnpm test
-corepack pnpm build          # 构建 WebUI 的 JS 和 CSS
+corepack pnpm run verify        # 双 tsconfig 类型检查 + 全量单测 + 哈希 WebUI 构建
+
+# 校验真实发布包清单与哈希一致性
+npm pack --ignore-scripts --pack-destination "$env:TEMP"
+node scripts/check-release-package.mjs "$env:TEMP\cortico-world-wechat-claw-*.tgz"
 ```
 
-测试用本机真端口的假 iLink 服务端，覆盖请求形状、uint64 ID 无损解析、AES 往返、
-入站媒体落盘、出站上传后 CDN 上的密文可解回原文。没有 mock 掉 HTTP。
+在匹配的 Cortico 仓库根目录可执行框架级校验：
 
-发布前在 Cortico 检出根下跑：
-
-```bash
-pnpm describe:extension <包目录>
-pnpm check:extension <包目录>
+```powershell
+pnpm describe:extension <本扩展目录>
+pnpm check:extension <本扩展目录>
 ```
 
-## 目录结构
+</details>
 
-```
-cortico-world-wechat-claw/
-├── package.json
-├── describe.json          # describe:extension 生成
-├── src/
-│   ├── media/
-│   │   ├── ffmpeg.ts    # 解析 PATH / 面板显式下载安装，跑 -version 校验
-│   │   └── frames.ts    # 调 ffmpeg 均匀抽帧
-│   ├── protocol/
-│   │   ├── types.ts       # 线上形状（字段名与枚举）
-│   │   ├── api.ts         # 鉴权、公共头、长轮询、发消息、申请上传
-│   │   ├── crypto.ts      # AES-128-ECB 与两种 aes_key 编码
-│   │   ├── media.ts       # CDN 上传与下载解密
-│   │   ├── inbound.ts     # 入站可读化与媒体落盘
-│   │   ├── outbound.ts    # 出站消息项构造
-│   │   ├── mime.ts        # 扩展名 ↔ MIME、魔数识别
-│   │   ├── network.ts     # 三种网络出口
-│   │   └── fetch.ts       # undici 与宿主 fetch 的类型适配
-│   ├── driver.ts          # 长轮询、重连退避、令牌失效暂停
-│   ├── store.ts           # 凭据与游标
-│   ├── paths.ts           # 工作区 / 收件目录 / 文件名 / 发送边界
-│   ├── world.ts           # 工具、事件、绑定面板
-│   ├── config.ts          # 配置段与文案
-│   ├── definition.ts      # WorldDefinition 与自描述
-│   ├── index.ts
-│   ├── ENV_PROMPT.md
-│   └── webui/
-│       ├── client.ts     # 面板入口（绑定 + ffmpeg）
-│       └── ffmpeg.ts     # ffmpeg 下载面板
-├── dist/                  # 面板脚本和样式
-├── scripts/build-webui.mjs
-└── tests/
-    ├── paths.test.ts      # 工作区探测、文件名清理、发送边界
-    └── …                  # 协议、驱动、出站、入站、分段
-```
+<!-- 1. 明暗自适应四角星渐隐分割线 -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/divider?mode=dark" />
+    <img src="https://readme.sqnori.com/svg/divider?mode=light" alt="divider" width="100%" />
+  </picture>
+</p>
 
-## 许可
+<!-- 2. 云纪的 Cortico 扩展家族（Unnori Suite） -->
+<details>
+<summary>✨ 云纪的 Cortico 扩展家族（Unnori Suite）</summary>
 
-本包代码 MIT。非官方扩展：与腾讯、微信 ClawBot、Coopanion / Cortico 的作者无关。
+<!-- UNNORI-SUITE:START -->
+<p align="center">
+  <a href="https://readme.sqnori.com/suite?from=cortico-world-wechat-claw">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/suite?current=cortico-world-wechat-claw&amp;mode=dark" />
+      <img src="https://readme.sqnori.com/svg/suite?current=cortico-world-wechat-claw&amp;mode=light" alt="云纪的 Cortico 扩展家族（实时目录）" width="100%" />
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>云端实时热更新 — 点击上方卡片打开可点击的 GitHub / npm 传送门：<a href="https://readme.sqnori.com/suite?from=cortico-world-wechat-claw">readme.sqnori.com/suite</a></sub></p>
+<!-- UNNORI-SUITE:END -->
+
+</details>
+
+<!-- 3. 专属动态小纸条卡片 -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/note/@wechat-claw?mode=dark" />
+    <img src="https://readme.sqnori.com/note/@wechat-claw?mode=light" alt="Cat Note" />
+  </picture>
+</p>
+
+<!-- 4. 自制 OC 举牌计数器 -->
+<p align="center">
+  <img src="https://counter.sqnori.com/@Unnori.cortico-world-wechat-claw?length=5&amp;height=112&amp;gap=2&amp;hd=1" alt="Visits" />
+</p>
+
+<!-- 5. 折叠微信赞赏区 -->
+<details>
+<summary>☕ 请猫猫喝杯奶茶（微信赞赏与留言）</summary>
+
+<p align="center">
+  <em>“有钱的捧个钱场，没钱的捧个人场～啥都不捧也可以～祝身体倍儿棒！”</em><br/>
+  微信扫码赞赏时<strong>可以选择匿名</strong>，也欢迎顺手<strong>留下一句话</strong>（打个招呼或点播想看的扩展都行～）
+</p>
+
+<p align="center">
+  <img src="https://img.sqnori.com/2026/11/d2f19471e015c047bdeaf020ac6a3ea8.jpg" width="210" alt="米诺Minus 的微信赞赏码" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="https://img.sqnori.com/stickers/Nori_love.webp" width="196" alt="云纪递爱心表情包（画师：米画师 @十一飒）" />
+</p>
+
+<p align="center">
+  <sub>
+    右侧表情包画师：米画师 <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a> ｜ 约稿人：@云纪<br/>
+    允许日常聊天用作表情包，<strong>严禁 AI 生图/训练投喂、冒作个人 OC 或任何商业用途</strong>，完整条款见 <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a> 与 <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>。
+  </sub>
+</p>
+
+</details>
+
+<!-- 6. 轻量撒花感谢语 + 三 OC 联名署名章 + 分层版权一行说明 -->
+<p align="center">
+  <img src="https://img.sqnori.com/stickers/Nori_sparkle.webp" width="56" align="middle" alt="Nori 抱爱心撒花" />
+  &nbsp;如果这个小扩展正好帮到你，欢迎点颗 Star 或在赞赏栏留句话，三只小家伙都会超开心～
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/crest?mode=dark" />
+    <img src="https://readme.sqnori.com/svg/crest?mode=light" alt="Made with love by 云纪 & 云洄 & Gemini" />
+  </picture>
+</p>
+
+<p align="center">
+  <sub>
+    云纪表情包（<code>Nori_*.webp</code>）画师：米画师 <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a>（约稿人 @云纪，见 <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a>）；其余装饰配图均为 AI 辅助生成（含二创改造形象），详见 <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>。本包代码采用 MIT 协议，非腾讯、微信或 Coopanion / Cortico 官方扩展。
+  </sub>
+</p>

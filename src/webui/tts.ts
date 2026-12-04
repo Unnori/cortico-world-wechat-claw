@@ -1,95 +1,33 @@
+/**
+ * 「连接与工具」中的 TTS 语音合成工具卡与配置抽屉。
+ */
 import type { WebUiPanelContext } from 'cortico/web/shared/client-panel.ts';
-import { TTS_SPEED_MAX, TTS_SPEED_MIN, type TtsPanelState, type TtsProtocol, type TtsSettings } from '../config.ts';
+import { TTS_SPEED_MAX, TTS_SPEED_MIN, type TtsPanelState, type TtsProtocol, type TtsSettings } from '../tts-types.ts';
 import type { TtsCatalog } from '../media/tts-catalog.ts';
 import type { LocalTtsService } from '../media/tts-local.ts';
-
-function strings(language: string) {
-  return language.startsWith('zh') ? {
-    title: 'TTS 设置',
-    description: '将桌宠的文字合成为语音并发到微信。',
-    enabled: '启用 TTS',
-    on: '已启用',
-    off: '未启用',
-    loading: '正在读取设置…',
-    loadFailed: '无法读取 TTS 设置',
-    serviceUrl: '服务地址',
-    protocol: '服务类型',
-    openai: 'OpenAI 兼容',
-    discover: '发现本机与局域网服务',
-    discovering: '正在查找 GPT-SoVITS…',
-    discoverEmpty: '未找到可直连的 GPT-SoVITS。请确认语音接口已开启，也可手动填写地址。',
-    discoverFailed: '暂时无法查找语音服务。',
-    selectService: '选择发现的 GPT-SoVITS 服务',
-    serviceSelected: '已填入服务配置，保存后生效。',
-    currentVoice: '留空使用服务当前音色',
-    model: '模型',
-    voice: '声音',
-    speed: '语速',
-    fetchModels: '获取模型',
-    fetchVoices: '获取音色',
-    chooseModel: '选择模型',
-    chooseVoice: '选择音色',
-    listLoading: '正在获取…',
-    listEmpty: '没有可用选项，可手动填写。',
-    preset: '预置',
-    custom: '自定义',
-    save: '保存设置',
-    saved: '设置已生效',
-    keySaved: '已保存密钥',
-    keyMissing: '未设置密钥',
-    keyHint: '服务需要鉴权时填写。输入新密钥可替换现有密钥。',
-    saveKey: '保存密钥',
-    keyFailed: '密钥保存失败',
-  } : {
-    title: 'TTS settings',
-    description: 'Turn the pet’s text into speech and send it to WeChat.',
-    enabled: 'Enable TTS',
-    on: 'Enabled',
-    off: 'Disabled',
-    loading: 'Reading settings…',
-    loadFailed: 'Could not read TTS settings',
-    serviceUrl: 'Service URL',
-    protocol: 'Service type',
-    openai: 'OpenAI compatible',
-    discover: 'Find local and LAN services',
-    discovering: 'Looking for GPT-SoVITS…',
-    discoverEmpty: 'No reachable GPT-SoVITS service found. Check that its voice API is enabled, or enter its URL manually.',
-    discoverFailed: 'Could not look for voice services.',
-    selectService: 'Select a discovered GPT-SoVITS service',
-    serviceSelected: 'Service details filled in. Save settings to apply them.',
-    currentVoice: 'Leave blank to use the service’s current voice',
-    model: 'Model',
-    voice: 'Voice',
-    speed: 'Speed',
-    fetchModels: 'Fetch models',
-    fetchVoices: 'Fetch voices',
-    chooseModel: 'Select a model',
-    chooseVoice: 'Select a voice',
-    listLoading: 'Loading options…',
-    listEmpty: 'No options found. You can enter a value manually.',
-    preset: 'Preset',
-    custom: 'Custom',
-    save: 'Save settings',
-    saved: 'Settings applied',
-    keySaved: 'Key saved',
-    keyMissing: 'No key configured',
-    keyHint: 'Enter a key if your service requires one. A new key replaces the saved key.',
-    saveKey: 'Save key',
-    keyFailed: 'Could not save the key',
-  };
-}
-
-type Strings = ReturnType<typeof strings>;
+import type { ClientI18n } from './i18n.ts';
+import { svgIcon } from './icons.ts';
+import {
+  applyHostAccentContrast,
+  createIconBadge,
+  decorateButton,
+  type DomainAccent,
+  type SemanticState,
+} from './ui-kit.ts';
 
 function catalogField(
   ctx: WebUiPanelContext,
-  t: Strings,
+  i18n: ClientI18n,
   field: { label: string; button: string; placeholder: string; input: HTMLInputElement; load: () => Promise<TtsCatalog> },
 ) {
   const { ui, signal } = ctx;
   const { label, input } = field;
-  const box = ui.h('div', 'wcc-tts-lookup');
-  const button = ui.button(field.button, { size: 'sm' });
+  const box = ui.h('div', 'un-wcc-tts-lookup');
+  const button = decorateButton(
+    ui.button(field.button, { size: 'sm' }),
+    'list-magnifying-glass',
+    field.button,
+  ).el;
   const select = ui.select();
   select.hidden = true;
   select.setAttribute('aria-label', field.placeholder);
@@ -118,14 +56,19 @@ function catalogField(
     clear();
     const request = revision;
     button.disabled = true;
-    status.textContent = t.listLoading;
+    status.textContent = i18n.t('panel.tts.listLoading');
     void field.load().then(result => {
       if (request !== revision || signal.aborted) return;
       const placeholder = ui.h('option', '', field.placeholder);
       placeholder.value = '';
       select.append(placeholder);
       for (const choice of result.choices) {
-        const text = choice.source ? choice.label + ' · ' + t[choice.source] : choice.label;
+        const sourceTag = choice.source === 'preset'
+          ? i18n.t('panel.tts.preset')
+          : choice.source === 'custom'
+            ? i18n.t('panel.tts.custom')
+            : '';
+        const text = sourceTag ? `${choice.label} (${sourceTag})` : choice.label;
         const option = ui.h('option', '', text);
         option.value = choice.value;
         select.append(option);
@@ -133,34 +76,53 @@ function catalogField(
       select.hidden = result.choices.length === 0;
       select.value = input.value;
       if (select.selectedIndex < 0) select.value = '';
-      status.textContent = result.note ?? (select.hidden ? t.listEmpty : '');
+      status.textContent = result.note ?? (select.hidden ? i18n.t('panel.tts.listEmpty') : '');
     }, error => {
       if (request !== revision || signal.aborted) return;
       status.classList.add('bad');
       status.textContent = error instanceof Error ? error.message : String(error);
-    }).finally(() => { button.disabled = false; });
+    }).finally(() => {
+      if (!signal.aborted) button.disabled = false;
+    });
   }, { signal });
   return { box, clear };
 }
 
 function ttsForm(
   ctx: WebUiPanelContext,
-  t: Strings,
+  i18n: ClientI18n,
   state: TtsPanelState,
   onChange: (state: TtsPanelState) => void,
 ): HTMLElement {
   const { ui, signal } = ctx;
-  const body = ui.h('div', 'wcc-tts-drawer');
-  const settings = ui.h('form', 'wcc-tts-form');
-  const enabled = ui.checkbox(t.enabled, { checked: state.ttsEnabled });
+  const doc = ctx.root.ownerDocument;
+  const body = ui.h('div', 'un-wcc-tts-drawer');
+  applyHostAccentContrast(doc, body);
+
+  const settings = ui.h('form', 'un-wcc-tts-form');
+
+  // 区块 1：启用开关 + 服务连接与局域网发现
+  const serviceCard = ui.h('section', 'un-wcc-drawer-card');
+  const serviceHead = ui.h('div', 'un-wcc-drawer-head');
+  const enabled = ui.checkbox(i18n.t('panel.tts.enabled'), { checked: state.ttsEnabled });
+  const enabledPill = ui.h('span', 'un-wcc-pill', state.ttsEnabled ? i18n.t('panel.tts.on') : i18n.t('panel.tts.off'));
+  enabledPill.dataset.state = state.ttsEnabled ? 'ok' : 'idle';
+  serviceHead.append(enabled.el, enabledPill);
+
+  enabled.input.addEventListener('change', () => {
+    enabledPill.textContent = enabled.checked ? i18n.t('panel.tts.on') : i18n.t('panel.tts.off');
+    enabledPill.dataset.state = enabled.checked ? 'ok' : 'idle';
+  }, { signal });
+
   const protocol = ui.select();
-  for (const [value, label] of [['openai', t.openai], ['gpt-sovits', 'GPT-SoVITS']]) {
+  for (const [value, label] of [['openai', i18n.t('panel.tts.openai')], ['gpt-sovits', 'GPT-SoVITS']]) {
     const option = ui.h('option', '', label);
     option.value = value;
     protocol.append(option);
   }
   protocol.value = state.ttsProtocol;
   const selectedProtocol = () => protocol.value as TtsProtocol;
+
   const url = ui.input({ value: state.ttsBaseUrl });
   url.type = 'url';
   const model = ui.input({ value: state.ttsModel });
@@ -170,14 +132,22 @@ function ttsForm(
   speed.max = String(TTS_SPEED_MAX);
   speed.step = 'any';
   speed.required = true;
-  const modelField = catalogField(ctx, t, {
-    label: t.model, button: t.fetchModels, placeholder: t.chooseModel, input: model,
+
+  const modelField = catalogField(ctx, i18n, {
+    label: i18n.t('panel.tts.model'),
+    button: i18n.t('panel.tts.fetchModels'),
+    placeholder: i18n.t('panel.tts.chooseModel'),
+    input: model,
     load: () => ctx.invoke<TtsCatalog>('tts-list-models', [url.value, selectedProtocol()]),
   });
-  const voiceField = catalogField(ctx, t, {
-    label: t.voice, button: t.fetchVoices, placeholder: t.chooseVoice, input: voice,
+  const voiceField = catalogField(ctx, i18n, {
+    label: i18n.t('panel.tts.voice'),
+    button: i18n.t('panel.tts.fetchVoices'),
+    placeholder: i18n.t('panel.tts.chooseVoice'),
+    input: voice,
     load: () => ctx.invoke<TtsCatalog>('tts-list-voices', [url.value, model.value, selectedProtocol()]),
   });
+
   let voiceModel = model.value.trim();
   model.addEventListener('input', () => {
     const next = model.value.trim();
@@ -186,49 +156,90 @@ function ttsForm(
     voice.value = '';
     voiceField.clear();
   }, { signal });
-  const serviceFields = ui.h('div', 'wcc-tts-service');
-  const discover = ui.button(t.discover, { size: 'sm' });
+
+  const serviceFields = ui.h('div', 'un-wcc-tts-service');
+  const discover = decorateButton(
+    ui.button(i18n.t('panel.tts.discover'), { size: 'sm' }),
+    'broadcast',
+    i18n.t('panel.tts.discover'),
+  ).el;
   const services = ui.select();
   services.hidden = true;
-  services.setAttribute('aria-label', t.selectService);
+  services.setAttribute('aria-label', i18n.t('panel.tts.selectService'));
   const discoveryStatus = ui.msgline();
   discoveryStatus.setAttribute('role', 'status');
-  const discoveryActions = ui.rowbar();
-  discoveryActions.classList.add('wcc-tts-discovery-actions');
+  const discoveryActions = ui.h('div', 'un-wcc-tts-discovery-actions');
   discoveryActions.append(discover, services);
-  serviceFields.append(ui.field(t.protocol, protocol), ui.field(t.serviceUrl, url), discoveryActions, discoveryStatus);
-  const fields = ui.h('div', 'wcc-tts-fields');
-  fields.append(modelField.box, voiceField.box, ui.field(t.speed, speed));
-  const save = ui.button(t.save, { variant: 'primary' });
+  serviceFields.append(
+    ui.field(i18n.t('panel.tts.protocol'), protocol),
+    ui.field(i18n.t('panel.tts.serviceUrl'), url),
+    discoveryActions,
+    discoveryStatus,
+  );
+  serviceCard.append(serviceHead, ui.h('hr', 'un-wcc-divider'), serviceFields);
+
+  // 区块 2：模型、音色、语速与保存
+  const paramsCard = ui.h('section', 'un-wcc-drawer-card');
+  const fields = ui.h('div', 'un-wcc-tts-fields');
+  fields.append(modelField.box, voiceField.box, ui.field(i18n.t('panel.tts.speed'), speed));
+  const save = decorateButton(
+    ui.button(i18n.t('panel.tts.save'), { variant: 'primary' }),
+    'floppy-disk',
+    i18n.t('panel.tts.save'),
+  ).el;
   save.type = 'submit';
   const settingsStatus = ui.msgline();
   settingsStatus.setAttribute('role', 'status');
-  const actions = ui.rowbar();
-  actions.append(save, settingsStatus);
-  settings.append(enabled.el, serviceFields, fields, actions);
+  const foot = ui.h('div', 'un-wcc-tts-foot');
+  foot.append(save, settingsStatus);
+  paramsCard.append(fields, foot);
 
-  const credentials = ui.h('form', 'wcc-tts-key');
+  settings.append(serviceCard, paramsCard);
+
+  // 区块 3：API Key 鉴权凭据
+  const credentials = ui.h('form', 'un-wcc-drawer-card');
+  const keyHead = ui.h('div', 'un-wcc-drawer-head');
+  const keyTitle = ui.h('span', 'un-wcc-drawer-title');
+  keyTitle.append(svgIcon(doc, 'key', 15, 'un-wcc-mini-ico'), ui.h('span', '', 'API Key'));
+  const keyPill = ui.h('span', 'un-wcc-pill', state.keyConfigured ? i18n.t('panel.tts.keySaved') : i18n.t('panel.tts.keyMissing'));
+  keyPill.dataset.state = state.keyConfigured ? 'ok' : 'idle';
+  keyPill.setAttribute('role', 'status');
+  keyHead.append(keyTitle, keyPill);
+
   const key = ui.input({ type: 'password' });
   key.autocomplete = 'new-password';
-  const saveKey = ui.button(t.saveKey);
+  key.setAttribute('aria-label', 'API Key');
+  const saveKey = decorateButton(
+    ui.button(i18n.t('panel.tts.saveKey')),
+    'key',
+    i18n.t('panel.tts.saveKey'),
+  ).el;
   saveKey.type = 'submit';
   saveKey.disabled = true;
-  const keyStatus = ui.msgline(state.keyConfigured ? t.keySaved : t.keyMissing);
-  keyStatus.setAttribute('role', 'status');
-  const keyRow = ui.rowbar();
-  keyRow.append(ui.field('API Key', key), saveKey);
-  credentials.append(keyRow, ui.h('div', 'sectiondesc', t.keyHint), keyStatus);
+  const keyRow = ui.h('div', 'un-wcc-tts-key-bar');
+  keyRow.append(key, saveKey);
+  credentials.append(keyHead, keyRow, ui.h('p', 'un-wcc-desc', i18n.t('panel.tts.keyHint')));
   body.append(settings, credentials);
+
+  const setKeyPill = (text: string, pillState: SemanticState): void => {
+    keyPill.textContent = text;
+    keyPill.dataset.state = pillState;
+    keyPill.style.display = text ? '' : 'none';
+  };
 
   let keyRevision = 0;
   let serviceRevision = 0;
   const updateKeyState = async () => {
     const revision = ++keyRevision;
-    keyStatus.classList.remove('bad');
-    keyStatus.textContent = '';
+    setKeyPill('', 'idle');
     try {
       const { keyConfigured } = await ctx.invoke<Pick<TtsPanelState, 'keyConfigured'>>('tts-key-state', [selectedProtocol(), url.value]);
-      if (!signal.aborted && revision === keyRevision) keyStatus.textContent = keyConfigured ? t.keySaved : t.keyMissing;
+      if (!signal.aborted && revision === keyRevision) {
+        setKeyPill(
+          keyConfigured ? i18n.t('panel.tts.keySaved') : i18n.t('panel.tts.keyMissing'),
+          keyConfigured ? 'ok' : 'idle',
+        );
+      }
     } catch {
       // The URL may still be incomplete while it is being edited.
     }
@@ -236,7 +247,7 @@ function ttsForm(
   const updateServiceFields = () => {
     const local = selectedProtocol() === 'gpt-sovits';
     url.placeholder = local ? 'http://127.0.0.1:9880' : 'https://example.com/v1';
-    voice.placeholder = local ? t.currentVoice : '';
+    voice.placeholder = local ? i18n.t('panel.tts.currentVoice') : '';
   };
   const serviceChanged = () => {
     modelField.clear();
@@ -244,8 +255,7 @@ function ttsForm(
     keyRevision++;
     key.value = '';
     saveKey.disabled = true;
-    keyStatus.textContent = '';
-    keyStatus.classList.remove('bad');
+    setKeyPill('', 'idle');
     settingsStatus.textContent = '';
     updateServiceFields();
   };
@@ -263,9 +273,10 @@ function ttsForm(
     if (!sameService) voice.value = '';
     serviceChanged();
     void updateKeyState();
-    discoveryStatus.textContent = t.serviceSelected;
+    discoveryStatus.textContent = i18n.t('panel.tts.serviceSelected');
   };
   updateServiceFields();
+
   protocol.addEventListener('change', () => {
     model.value = voiceModel = voice.value = '';
     clearDiscovery();
@@ -283,18 +294,19 @@ function ttsForm(
     const choice = discovered.find(service => service.baseUrl === services.value);
     if (choice && !save.disabled) applyService(choice);
   }, { signal });
+
   discover.addEventListener('click', () => {
     if (save.disabled) return;
     clearDiscovery();
     const revision = serviceRevision;
     discover.disabled = true;
-    discoveryStatus.textContent = t.discovering;
+    discoveryStatus.textContent = i18n.t('panel.tts.discovering');
     void ctx.invoke<LocalTtsService[]>('tts-discover', [url.value]).then(results => {
       if (signal.aborted || revision !== serviceRevision) return;
       discovered = results;
-      if (!results.length) { discoveryStatus.textContent = t.discoverEmpty; return; }
+      if (!results.length) { discoveryStatus.textContent = i18n.t('panel.tts.discoverEmpty'); return; }
       if (results.length === 1) { applyService(results[0]!); return; }
-      const placeholder = ui.h('option', '', t.selectService);
+      const placeholder = ui.h('option', '', i18n.t('panel.tts.selectService'));
       placeholder.value = '';
       services.append(placeholder);
       for (const service of results) {
@@ -305,8 +317,10 @@ function ttsForm(
       services.hidden = false;
       discoveryStatus.textContent = '';
     }, () => {
-      if (!signal.aborted && revision === serviceRevision) discoveryStatus.textContent = t.discoverFailed;
-    }).finally(() => { discover.disabled = false; });
+      if (!signal.aborted && revision === serviceRevision) discoveryStatus.textContent = i18n.t('panel.tts.discoverFailed');
+    }).finally(() => {
+      if (!signal.aborted) discover.disabled = false;
+    });
   }, { signal });
 
   settings.addEventListener('submit', event => {
@@ -324,14 +338,18 @@ function ttsForm(
     const pending = ui.disable(save, enabled.input, protocol, url, model, voice, speed, services);
     settingsStatus.textContent = '';
     void ctx.invoke<TtsPanelState>('tts-save-settings', [patch]).then(next => {
+      if (signal.aborted) return;
       onChange(next);
       discoveryStatus.textContent = '';
       settingsStatus.classList.remove('bad');
-      settingsStatus.textContent = t.saved;
+      settingsStatus.textContent = i18n.t('panel.tts.saved');
     }, error => {
+      if (signal.aborted) return;
       settingsStatus.classList.add('bad');
       settingsStatus.textContent = error instanceof Error ? error.message : String(error);
-    }).finally(() => pending.dispose());
+    }).finally(() => {
+      pending.dispose();
+    });
   }, { signal });
 
   key.addEventListener('input', () => { saveKey.disabled = !key.value.trim(); }, { signal });
@@ -344,56 +362,120 @@ function ttsForm(
     void ctx.invoke('tts-save-key', [value, selectedProtocol(), url.value]).then(() => {
       if (signal.aborted || revision !== keyRevision) return;
       key.value = '';
-      keyStatus.classList.remove('bad');
-      keyStatus.textContent = t.keySaved;
+      setKeyPill(i18n.t('panel.tts.keySaved'), 'ok');
     }, () => {
       if (signal.aborted || revision !== keyRevision) return;
-      keyStatus.classList.add('bad');
-      keyStatus.textContent = t.keyFailed;
+      setKeyPill(i18n.t('panel.tts.keyFailed'), 'danger');
     }).finally(() => {
       pending.dispose();
-      saveKey.disabled = !key.value.trim();
+      if (!signal.aborted) saveKey.disabled = !key.value.trim();
     });
   }, { signal });
+
   return body;
 }
 
-export async function mountTts(ctx: WebUiPanelContext, parent: HTMLElement): Promise<void> {
+export async function mountTts(
+  ctx: WebUiPanelContext,
+  parent: HTMLElement,
+  i18n: ClientI18n,
+): Promise<{ repaint(): void }> {
   const { ui, signal } = ctx;
-  const t = strings(ctx.language);
-  const section = ui.h('section', 'wcc-service');
-  const status = ui.msgline(t.loading);
-  status.setAttribute('role', 'status');
-  const actions = ui.actions();
-  const configure = ui.button(t.title, { variant: 'primary' });
-  actions.append(configure);
-  section.append(ui.section('TTS', t.description), status, actions);
-  parent.append(section);
+  const doc = parent.ownerDocument;
+
+  const card = ui.h('section', 'un-wcc-card un-wcc-tool-card');
+  card.dataset.accent = 'slate';
+
+  const top = ui.h('div', 'un-wcc-card-top');
+  const titleGroup = ui.h('div', 'un-wcc-title-group');
+  const glyph = createIconBadge(doc, 'waveform', 'slate');
+  const head = ui.h('div', 'un-wcc-head');
+  const titleEl = ui.h('h4', 'un-wcc-title', i18n.t('panel.tts.title'));
+  const descEl = ui.h('p', 'un-wcc-desc', i18n.t('panel.tts.desc'));
+  head.append(titleEl, descEl);
+  titleGroup.append(glyph, head);
+
+  const statusPill = ui.h('span', 'un-wcc-pill', i18n.t('panel.tts.loading'));
+  statusPill.dataset.state = 'idle';
+  statusPill.setAttribute('role', 'status');
+  top.append(titleGroup, statusPill);
+
+  const infoBox = ui.h('div', 'un-wcc-info-box');
+  const detailLine = ui.h('div', 'un-wcc-detail-strong');
+  const keyRow = ui.h('div', 'un-wcc-tts-key-row');
+  const keyPill = ui.h('span', 'un-wcc-pill');
+  keyPill.dataset.state = 'idle';
+  keyPill.style.display = 'none';
+  keyRow.append(keyPill);
+  infoBox.append(detailLine, keyRow);
+
+  const foot = ui.h('div', 'un-wcc-card-foot');
+  const configureBtn = decorateButton(
+    ui.button(i18n.t('panel.tts.configure'), { variant: 'primary', size: 'sm' }),
+    'sliders-horizontal',
+    i18n.t('panel.tts.configure'),
+  );
+  foot.append(configureBtn.el);
+
+  card.append(top, infoBox, foot);
+  parent.append(card);
+
+  let current: TtsPanelState | null = null;
 
   const paint = (state: TtsPanelState): void => {
-    status.classList.remove('bad');
-    status.classList.toggle('wcc-tts-off', !state.ttsEnabled);
-    status.textContent = state.ttsEnabled && state.ttsModel
-      ? `${t.on}：${state.ttsModel}`
-      : state.ttsEnabled ? t.on : t.off;
+    current = state;
+    titleEl.textContent = i18n.t('panel.tts.title');
+    descEl.textContent = i18n.t('panel.tts.desc');
+    configureBtn.setLabel(i18n.t('panel.tts.configure'));
+
+    const pillState: SemanticState = state.ttsEnabled ? 'ok' : 'idle';
+    const cardAccent: DomainAccent = state.ttsEnabled ? 'lavender' : 'slate';
+    statusPill.dataset.state = pillState;
+    glyph.dataset.accent = cardAccent;
+    card.dataset.accent = cardAccent;
+    statusPill.textContent = state.ttsEnabled ? i18n.t('panel.tts.on') : i18n.t('panel.tts.off');
+
+    const protoLabel = state.ttsProtocol === 'gpt-sovits' ? 'GPT-SoVITS' : i18n.t('panel.tts.openai');
+    detailLine.textContent = state.ttsModel
+      ? `${protoLabel} · ${i18n.t('panel.tts.modelSummary', { model: state.ttsModel })}`
+      : protoLabel;
+
+    keyPill.style.display = '';
+    keyPill.textContent = state.keyConfigured ? i18n.t('panel.tts.keySaved') : i18n.t('panel.tts.keyMissing');
+    keyPill.dataset.state = state.keyConfigured ? 'ok' : 'idle';
   };
+
+  let loadSeq = 0;
   const load = async (): Promise<TtsPanelState | null> => {
+    const seq = ++loadSeq;
     try {
       const next = await ctx.invoke<TtsPanelState>('tts-state');
+      if (signal.aborted || seq !== loadSeq) return null;
       paint(next);
       return next;
     } catch {
-      status.classList.add('bad');
-      status.textContent = t.loadFailed;
+      if (signal.aborted || seq !== loadSeq) return null;
+      statusPill.dataset.state = 'danger';
+      glyph.dataset.accent = 'danger';
+      card.dataset.accent = 'danger';
+      statusPill.textContent = i18n.t('panel.tts.loadFailed');
+      detailLine.textContent = '';
+      keyPill.style.display = 'none';
       return null;
     }
   };
 
-  configure.addEventListener('click', () => {
-    configure.disabled = true;
+  configureBtn.el.addEventListener('click', () => {
+    configureBtn.el.disabled = true;
     void load().then(state => {
-      if (state && !signal.aborted) ui.drawer(t.title, ttsForm(ctx, t, state, paint));
-    }).finally(() => { configure.disabled = false; });
+      if (state && !signal.aborted) {
+        ui.drawer(i18n.t('panel.tts.drawerTitle'), ttsForm(ctx, i18n, state, paint));
+      }
+    }).finally(() => {
+      if (!signal.aborted) configureBtn.el.disabled = false;
+    });
   }, { signal });
+
   await load();
+  return { repaint: () => { if (current) paint(current); } };
 }

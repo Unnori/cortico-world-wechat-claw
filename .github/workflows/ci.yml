@@ -28,37 +28,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check Node and WebUI types
-        run: |
-          pnpm typecheck
-          pnpm exec tsc -p tsconfig.web.json --noEmit
-
-      - name: Test
-        run: pnpm test
-
-      - name: Build WebUI
-        run: pnpm build
+      - name: Typecheck & Test & Build
+        run: pnpm run verify
 
       - name: Pack and check npm archive
         run: |
           mkdir -p "$RUNNER_TEMP/npm-package"
           npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/npm-package" > "$RUNNER_TEMP/pack.json"
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          import { join } from 'node:path';
-
-          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-          const report = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'pack.json'), 'utf8'));
-          const pack = Array.isArray(report) ? report[0] : report[pkg.name];
-          assert.equal(pack.id, `${pkg.name}@${pkg.version}`);
-          const files = new Map(pack.files.map(({ path, size }) => [path, size]));
-          const { icon, describe, webUiClient, webUiStyle } = pkg.cortico;
-          for (const path of [pkg.main, icon, describe, webUiClient, webUiStyle]) {
-            assert(files.get(path.replace(/^\.\//, '')) > 0, `Missing or empty package file: ${path}`);
-          }
-          console.log(`Verified ${pack.filename}: ${files.size} files, ${pack.size} bytes`);
-          NODE
+          node scripts/check-release-package.mjs "$RUNNER_TEMP/npm-package/"*.tgz
 
       - name: Upload verified archive
         uses: actions/upload-artifact@v7

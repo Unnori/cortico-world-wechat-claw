@@ -1,11 +1,9 @@
 {
   "name": "cortico-world-wechat-claw",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "type": "module",
-  "description": "在微信里和桌宠一对一聊天：文字、图片、文件双向收发，按 Provider 能力传入原生音视频，不支持视频时抽帧理解。",
-  "author": {
-    "name": "云纪"
-  },
+  "description": "在微信里和 Coo 一对一私聊：文字、图片、文件与语音双向收发，支持 TTS 语音合成、原生音视频理解与抽帧回退。",
+  "author": "云纪 & 云洄",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Unnori/cortico-world-wechat-claw.git"
@@ -23,7 +21,9 @@
     "clawbot",
     "ilink",
     "image",
-    "file"
+    "file",
+    "voice",
+    "tts"
   ],
   "license": "MIT",
   "engines": {
@@ -37,8 +37,8 @@
     "displayName": "微信 ClawBot",
     "icon": "assets/icon.png",
     "describe": "describe.json",
-    "webUiClient": "dist/webui-tts-discovery.js",
-    "webUiStyle": "dist/webui-tts-discovery.css",
+    "webUiClient": "dist/webui-aa4878bb60e4.js",
+    "webUiStyle": "dist/webui-206e413af893.css",
     "tags": [
       "im",
       "unofficial-api"
@@ -46,27 +46,35 @@
     "locales": {
       "zh": {
         "displayName": "微信 ClawBot",
-        "description": "在微信里和桌宠一对一聊天：文字、图片、文件双向收发，按 Provider 能力传入原生音视频，不支持视频时抽帧理解。"
+        "description": "在微信里和 Coo 一对一私聊：文字、图片、文件与语音双向收发，支持 TTS 语音合成、原生音视频理解与抽帧回退。"
       },
       "en": {
         "displayName": "WeChat ClawBot",
-        "description": "Chat with the pet one-to-one in WeChat: text, images and files both ways, native audio and video when accepted by the Provider, and video frames as a fallback."
+        "description": "One-to-one WeChat chat with Coo: text, images, files, and voice both ways, TTS speech synthesis, native audio/video input, and video frame-strip fallback."
       }
     }
   },
   "files": [
+    "assets/icon.png",
     "src",
-    "dist",
-    "assets",
+    "dist/webui-aa4878bb60e4.js",
+    "dist/webui-206e413af893.css",
     "describe.json",
     "README.md",
+    "README_en.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "ASSETS_LICENSE.md",
+    "LICENSE",
+    "assets/icons/phosphor"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "build:webui": "node scripts/build-webui.mjs",
+    "build": "pnpm run build:webui",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "typecheck:web": "tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
-    "build": "node scripts/build-webui.mjs"
+    "verify": "pnpm run typecheck && pnpm test && pnpm run build",
+    "prepack": "node scripts/build-webui.mjs"
   },
   "dependencies": {
     "@breezystack/lamejs": "1.2.7",

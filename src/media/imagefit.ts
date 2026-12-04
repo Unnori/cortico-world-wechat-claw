@@ -12,6 +12,7 @@
  *   再不行才放弃，同样写明原因。
  */
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
@@ -185,7 +186,7 @@ async function shrink(
 
   // basename 的第二个参数只接受字符串后缀，不接正则，所以先剥扩展名。
   const stem = basename(probe.path).replace(/\.([^.]+)$/, '');
-  const target = join(outDir, `${stem}-fit-${Date.now().toString(36)}.jpg`);
+  const target = join(outDir, `${stem}-fit-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}.jpg`);
   // 缩放进 JPEG：`-2` 保证高宽为偶数，避免某些编码器报参数错。
   const scaleFilter = `scale='min(${limits.maxEdge},iw)':'min(${limits.maxEdge},ih)':force_original_aspect_ratio=decrease`;
 

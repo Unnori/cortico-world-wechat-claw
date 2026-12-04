@@ -1,12 +1,18 @@
 ﻿/**
- * 「连接与工具」中的 FFmpeg 区域。
+ * 「连接与工具」中的 FFmpeg 工具卡。
  *
- * 视频抽帧要 ffmpeg，但装不装由操作者决定：**只有点「下载」才联网**，启用 World、改配置都不触发。
- * 装在扩展自己的数据目录，不改系统 PATH。
+ * 视频抽帧与超限图片压缩按需使用 FFmpeg：**只有点击「下载」才联网**，
+ * 下载落盘在扩展数据目录，不修改系统 PATH。
  */
 import type { WebUiPanelContext } from 'cortico/web/shared/client-panel.ts';
+import type { ClientI18n } from './i18n.ts';
+import {
+  createIconBadge,
+  decorateButton,
+  type DomainAccent,
+  type SemanticState,
+} from './ui-kit.ts';
 
-/** 与 World 的 `#ffmpegState()` 对应。 */
 interface FfmpegState {
   source: string;
   ready: boolean;
@@ -20,114 +26,142 @@ interface FfmpegState {
   framesWanted: number;
 }
 
-const TEXT = {
-  zh: {
-    sheet: 'FFmpeg',
-    desc: '用于视频抽帧和图片压缩。下载到本扩展的数据目录。',
-    download: '下载',
-    downloadAgain: '重新下载',
-    cancel: '取消下载',
-    remove: '删除本地副本',
-    ready: '可用',
-    fromPath: '来自系统 PATH',
-    fromDownloaded: '使用本地副本',
-    none: '没有可用的 ffmpeg',
-    installed: (mb: string) => `已下载：${mb} MB`,
-    version: (v: string) => `版本：${v}`,
-    noFrames: '视频抽帧已关闭。',
-    pathHint: '当前配置仅使用系统 PATH。',
-    offHint: '当前配置已停用 FFmpeg。',
-    confirmRemove: '删除已下载的 ffmpeg？之后可以再点下载。',
-  },
-  en: {
-    sheet: 'FFmpeg',
-    desc: 'Extracts video frames and compresses images. Installs in the extension data directory.',
-    download: 'Download',
-    downloadAgain: 'Download again',
-    cancel: 'Cancel download',
-    remove: 'Remove downloaded copy',
-    ready: 'ready',
-    fromPath: 'from system PATH',
-    fromDownloaded: 'using the local copy',
-    none: 'no usable ffmpeg',
-    installed: (mb: string) => `Downloaded: ${mb} MB`,
-    version: (v: string) => `Version: ${v}`,
-    noFrames: 'Video frame extraction is off.',
-    pathHint: 'Settings allow only the system PATH.',
-    offHint: 'FFmpeg is disabled in settings.',
-    confirmRemove: 'Remove the downloaded ffmpeg? You can download it again later.',
-  },
-};
-
-type Text = (typeof TEXT)['zh'];
-
-function text(language: string): Text {
-  return language === 'zh' || language === 'zh-Hant' ? TEXT.zh : TEXT.en;
-}
-
 function formatMb(bytes: number): string {
   return (bytes / 1024 / 1024).toFixed(1);
 }
 
-async function mountFfmpeg(ctx: WebUiPanelContext, parent: HTMLElement): Promise<void> {
-  const t = text(ctx.language);
-  const ui = ctx.ui;
+export async function mountFfmpeg(
+  ctx: WebUiPanelContext,
+  parent: HTMLElement,
+  i18n: ClientI18n,
+): Promise<{ repaint(): void }> {
+  const { ui } = ctx;
+  const doc = parent.ownerDocument;
 
-  const section = ui.h('section', 'wcc-service');
-  parent.append(section);
+  const card = ui.h('section', 'un-wcc-card un-wcc-tool-card');
+  card.dataset.accent = 'slate';
 
-  const statusLine = ui.msgline();
-  statusLine.setAttribute('role', 'status');
-  const versionLine = ui.h('div', 'wcc-detail');
-  const sizeLine = ui.h('div', 'wcc-detail');
-  const hintLine = ui.h('div', 'wcc-detail');
-  const progressLine = ui.msgline();
-  const progress = ui.h('progress', 'wcc-progress');
+  const top = ui.h('div', 'un-wcc-card-top');
+  const titleGroup = ui.h('div', 'un-wcc-title-group');
+  const glyph = createIconBadge(doc, 'film-strip', 'slate');
+  const head = ui.h('div', 'un-wcc-head');
+  const titleEl = ui.h('h4', 'un-wcc-title', i18n.t('panel.ffmpeg.title'));
+  const descEl = ui.h('p', 'un-wcc-desc', i18n.t('panel.ffmpeg.desc'));
+  head.append(titleEl, descEl);
+  titleGroup.append(glyph, head);
+
+  const statusPill = ui.h('span', 'un-wcc-pill', i18n.t('panel.ffmpeg.unavailable'));
+  statusPill.dataset.state = 'idle';
+  statusPill.setAttribute('role', 'status');
+  top.append(titleGroup, statusPill);
+
+  const infoBox = ui.h('div', 'un-wcc-info-box');
+  const detailLine = ui.h('div', 'un-wcc-detail-strong');
+  const versionLine = ui.h('div', 'un-wcc-detail-mono un-wcc-tabular');
+  const sizeLine = ui.h('div', 'un-wcc-detail un-wcc-tabular');
+  const hintLine = ui.h('div', 'un-wcc-detail');
+  const progress = ui.h('progress', 'un-wcc-progress');
   progress.max = 100;
-  progress.setAttribute('aria-label', t.download);
+  progress.setAttribute('aria-label', i18n.t('panel.ffmpeg.download'));
   progress.style.display = 'none';
+  const progressLine = ui.msgline();
+  progressLine.classList.add('un-wcc-tabular');
+  progressLine.style.display = 'none';
+  infoBox.append(detailLine, versionLine, sizeLine, hintLine, progress, progressLine);
 
-  const actions = ui.actions();
-  const downloadButton = ui.button(t.download, { variant: 'primary' });
-  const cancelButton = ui.button(t.cancel, { size: 'sm' });
-  const removeButton = ui.button(t.remove, { variant: 'danger', size: 'sm' });
-  cancelButton.style.display = 'none';
-  removeButton.style.display = 'none';
-  actions.append(downloadButton, cancelButton, removeButton);
+  const foot = ui.h('div', 'un-wcc-card-foot');
+  const downloadBtn = decorateButton(
+    ui.button(i18n.t('panel.ffmpeg.download'), { variant: 'primary', size: 'sm' }),
+    'download-simple',
+    i18n.t('panel.ffmpeg.download'),
+  );
+  const cancelBtn = decorateButton(
+    ui.button(i18n.t('panel.ffmpeg.cancel'), { size: 'sm' }),
+    'x-circle',
+    i18n.t('panel.ffmpeg.cancel'),
+  );
+  const removeBtn = decorateButton(
+    ui.button(i18n.t('panel.ffmpeg.remove'), { variant: 'danger', size: 'sm' }),
+    'trash',
+    i18n.t('panel.ffmpeg.remove'),
+  );
+  cancelBtn.el.style.display = 'none';
+  removeBtn.el.style.display = 'none';
+  foot.append(downloadBtn.el, cancelBtn.el, removeBtn.el);
 
-  section.append(ui.section(t.sheet, t.desc), statusLine, versionLine, sizeLine, hintLine, progress, progressLine, actions);
+  card.append(top, infoBox, foot);
+  parent.append(card);
 
   let state: FfmpegState = {
-    source: 'auto', ready: false, origin: 'none', detail: '', version: '',
-    installedBytes: 0, installed: false, installing: false, progress: null, framesWanted: 4,
+    source: 'auto',
+    ready: false,
+    origin: 'none',
+    detail: '',
+    version: '',
+    installedBytes: 0,
+    installed: false,
+    installing: false,
+    progress: null,
+    framesWanted: 4,
   };
 
   const paint = (next: FfmpegState): void => {
     state = next;
 
-    // 一句话说清现在能不能抽帧。
-    statusLine.textContent = next.ready
-      ? `${t.ready}：${next.origin === 'path' ? t.fromPath : t.fromDownloaded}`
-      : next.detail || t.none;
-    statusLine.classList.remove('bad');
+    titleEl.textContent = i18n.t('panel.ffmpeg.title');
+    descEl.textContent = i18n.t('panel.ffmpeg.desc');
+    cancelBtn.setLabel(i18n.t('panel.ffmpeg.cancel'));
+    removeBtn.setLabel(i18n.t('panel.ffmpeg.remove'));
 
-    versionLine.textContent = next.version ? t.version(next.version.replace(/\s+Copyright.*$/i, '')) : '';
+    let pillState: SemanticState = 'idle';
+    let cardAccent: DomainAccent = 'slate';
+    let pillText = i18n.t('panel.ffmpeg.unavailable');
+    if (next.installing) {
+      pillState = 'busy';
+      cardAccent = 'sky';
+      pillText = i18n.t('panel.ffmpeg.installing');
+    } else if (next.ready) {
+      pillState = 'ok';
+      cardAccent = 'sky';
+      pillText = i18n.t('panel.ffmpeg.ready');
+    } else if (next.progress?.phase === 'failed') {
+      pillState = 'danger';
+      cardAccent = 'danger';
+    }
+    statusPill.textContent = pillText;
+    statusPill.dataset.state = pillState;
+    glyph.dataset.accent = cardAccent;
+    card.dataset.accent = cardAccent;
+
+    detailLine.textContent = next.ready
+      ? (next.origin === 'path' ? i18n.t('panel.ffmpeg.fromPath') : i18n.t('panel.ffmpeg.fromDownloaded'))
+      : next.detail || i18n.t('panel.ffmpeg.none');
+
+    versionLine.textContent = next.version
+      ? i18n.t('panel.ffmpeg.version', { v: next.version.replace(/\s+Copyright.*$/i, '') })
+      : '';
     versionLine.style.display = next.version ? '' : 'none';
 
-    sizeLine.textContent = next.installed ? t.installed(formatMb(next.installedBytes)) : '';
+    sizeLine.textContent = next.installed
+      ? i18n.t('panel.ffmpeg.installed', { mb: formatMb(next.installedBytes) })
+      : '';
     sizeLine.style.display = next.installed ? '' : 'none';
 
-    // 说明这个来源下装了会不会用，免得白下载。
-    const hint = next.source === 'path' ? t.pathHint
-      : next.source === 'off' ? t.offHint
-        : next.framesWanted > 0 ? '' : t.noFrames;
+    const hint = next.source === 'path'
+      ? i18n.t('panel.ffmpeg.pathHint')
+      : next.source === 'off'
+        ? i18n.t('panel.ffmpeg.offHint')
+        : next.framesWanted > 0
+          ? ''
+          : i18n.t('panel.ffmpeg.noFrames');
     hintLine.textContent = hint;
     hintLine.style.display = hint ? '' : 'none';
-    progressLine.classList.toggle('bad', next.progress?.phase === 'failed');
 
+    progressLine.classList.toggle('bad', next.progress?.phase === 'failed');
     progress.style.display = next.installing ? '' : 'none';
     if (next.progress?.percent != null) progress.value = next.progress.percent;
     else progress.removeAttribute('value');
+
     if (next.installing && next.progress) {
       const p = next.progress;
       const mb = p.total > 0
@@ -135,7 +169,7 @@ async function mountFfmpeg(ctx: WebUiPanelContext, parent: HTMLElement): Promise
         : `${formatMb(p.received)} MB`;
       progressLine.textContent = p.phase === 'verifying'
         ? p.detail
-        : `${p.detail} ${mb}${p.percent !== null ? `（${p.percent}%）` : ''}`;
+        : `${p.detail} ${mb}${p.percent !== null ? ` (${p.percent}%)` : ''}`;
       progressLine.style.display = '';
     } else if (next.progress && next.progress.phase === 'failed') {
       progressLine.textContent = next.progress.detail;
@@ -144,66 +178,87 @@ async function mountFfmpeg(ctx: WebUiPanelContext, parent: HTMLElement): Promise
       progressLine.style.display = 'none';
     }
 
-    downloadButton.style.display = next.installing ? 'none' : '';
-    downloadButton.textContent = next.installed ? t.downloadAgain : t.download;
-    cancelButton.style.display = next.installing ? '' : 'none';
-    // 只有真的装了才给删除。
-    removeButton.style.display = next.installed && !next.installing ? '' : 'none';
+    downloadBtn.el.style.display = next.installing ? 'none' : '';
+    downloadBtn.setLabel(next.installed ? i18n.t('panel.ffmpeg.downloadAgain') : i18n.t('panel.ffmpeg.download'));
+    cancelBtn.el.style.display = next.installing ? '' : 'none';
+    removeBtn.el.style.display = next.installed && !next.installing ? '' : 'none';
   };
 
+  let loading = false;
+  let stateSeq = 0;
   const readState = async (): Promise<void> => {
+    if (loading || ctx.signal.aborted) return;
+    loading = true;
+    const seq = ++stateSeq;
     try {
-      paint(await ctx.invoke<FfmpegState>('ffmpeg-state'));
+      const next = await ctx.invoke<FfmpegState>('ffmpeg-state');
+      if (!ctx.signal.aborted && seq === stateSeq) paint(next);
     } catch (err) {
-      statusLine.textContent = err instanceof Error ? err.message : String(err);
-      statusLine.classList.add('bad');
+      if (ctx.signal.aborted || seq !== stateSeq) return;
+      statusPill.textContent = i18n.t('panel.ffmpeg.unavailable');
+      statusPill.dataset.state = 'danger';
+      glyph.dataset.accent = 'danger';
+      card.dataset.accent = 'danger';
+      progressLine.textContent = err instanceof Error ? err.message : String(err);
+      progressLine.classList.add('bad');
+      progressLine.style.display = '';
+    } finally {
+      loading = false;
     }
   };
 
-  downloadButton.addEventListener('click', () => {
+  downloadBtn.el.addEventListener('click', () => {
     void (async () => {
-      downloadButton.disabled = true;
+      downloadBtn.el.disabled = true;
       try {
         await ctx.invoke('ffmpeg-install');
-        await readState();
+        if (!ctx.signal.aborted) await readState();
       } catch (err) {
-        ui.toast(err instanceof Error ? err.message : String(err), 'bad');
+        if (!ctx.signal.aborted) ui.toast(err instanceof Error ? err.message : String(err), 'bad');
       } finally {
-        downloadButton.disabled = false;
+        if (!ctx.signal.aborted) downloadBtn.el.disabled = false;
       }
     })();
-  });
+  }, { signal: ctx.signal });
 
-  cancelButton.addEventListener('click', () => {
+  cancelBtn.el.addEventListener('click', () => {
     void (async () => {
+      cancelBtn.el.disabled = true;
       try {
         await ctx.invoke('ffmpeg-cancel');
-        await readState();
+        if (!ctx.signal.aborted) await readState();
       } catch (err) {
-        ui.toast(err instanceof Error ? err.message : String(err), 'bad');
+        if (!ctx.signal.aborted) ui.toast(err instanceof Error ? err.message : String(err), 'bad');
+      } finally {
+        if (!ctx.signal.aborted) cancelBtn.el.disabled = false;
       }
     })();
-  });
+  }, { signal: ctx.signal });
 
-  removeButton.addEventListener('click', () => {
+  removeBtn.el.addEventListener('click', () => {
     void (async () => {
-      const ok = await ui.confirm({ title: t.remove, body: t.confirmRemove, danger: true });
-      if (!ok) return;
+      const ok = await ui.confirm({
+        title: i18n.t('panel.ffmpeg.remove'),
+        body: i18n.t('panel.ffmpeg.confirmRemove'),
+        danger: true,
+      });
+      if (!ok || ctx.signal.aborted) return;
+      removeBtn.el.disabled = true;
       try {
         await ctx.invoke('ffmpeg-remove');
-        await readState();
+        if (!ctx.signal.aborted) await readState();
       } catch (err) {
-        ui.toast(err instanceof Error ? err.message : String(err), 'bad');
+        if (!ctx.signal.aborted) ui.toast(err instanceof Error ? err.message : String(err), 'bad');
+      } finally {
+        if (!ctx.signal.aborted) removeBtn.el.disabled = false;
       }
     })();
-  });
+  }, { signal: ctx.signal });
 
-  // 下载期间一秒一次，平时靠按钮回执刷新。
   ctx.interval(() => {
     if (state.installing) void readState();
   }, 1000);
 
   await readState();
+  return { repaint: () => paint(state) };
 }
-
-export { mountFfmpeg };

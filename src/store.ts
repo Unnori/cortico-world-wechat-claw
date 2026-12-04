@@ -149,6 +149,7 @@ export class CredentialStore {
   }
 
   async countContextTokens(): Promise<number> {
+    await this.#contextWrites;
     const contexts = await this.#replyContexts();
     return [...contexts.values()].filter(c => !c.rejected && c.sent < MAX_REPLIES_PER_CONTEXT).length;
   }

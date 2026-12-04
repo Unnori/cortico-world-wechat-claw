@@ -84,13 +84,18 @@ async function checkModel(origin: string, token: string, dispatcher: Agent, sign
   return { baseUrl: origin, model: SOVITS_MODEL };
 }
 
-export async function discoverLocalTts(draft: unknown, interfaces = networkInterfaces()): Promise<LocalTtsService[]> {
+export async function discoverLocalTts(
+  draft: unknown,
+  interfaces = networkInterfaces(),
+  stopSignal?: AbortSignal,
+): Promise<LocalTtsService[]> {
   const seed = new Set(['127.0.0.1', '[::1]'].flatMap(host => DEFAULT_PORTS.map(port => `http://${host}:${port}`)));
   const entered = ttsProbeOrigin(draft);
   if (entered) seed.add(entered);
   const origins = [...new Set([...seed, ...lanTtsPeers(interfaces).flatMap(ip => DEFAULT_PORTS.map(port => `http://${ip}:${port}`))])];
   const dispatcher = new Agent({ pipelining: 0 });
-  const deadline = AbortSignal.timeout(8_000);
+  const timeout = AbortSignal.timeout(8_000);
+  const deadline = stopSignal ? AbortSignal.any([stopSignal, timeout]) : timeout;
   const found: Array<LocalTtsService | undefined> = [];
   let next = 0;
   try {

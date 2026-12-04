@@ -1,0 +1,790 @@
+/*
+ * Unnori Studio · 微信 ClawBot 宿主页签轻融合样式
+ *
+ * 1. 宿主优先原则：壳层、字体、主动作（--accent）与功能状态色（--ok / --warn / --danger）
+ *    100% 追随当前 Cortico / Coopanion 宿主主题变量，零硬编码背景底色；
+ * 2. Unnori 5 色低饱和色板仅克制地用于非报错内容域徽标与顶部微胶带（微信私聊 mint、
+ *    媒体工具 sky、语音合成 lavender），报错/高危一律使用醒目的宿主 var(--danger)；
+ * 3. 主画布 .un-wcc-root 与抽屉 .un-wcc-tts-drawer 各自声明作用域变量，全部以 .un-wcc-*
+ *    前缀隔离，配 @container 响应与 prefers-reduced-motion。
+ */
+
+.un-wcc-root,
+.un-wcc-tts-drawer {
+  color: var(--ink, #1b1a1e);
+
+  /* Unnori 低饱和点缀色板（仅用于非状态报错的域徽标与微胶带，随明暗联动） */
+  --un-wcc-lavender-fill: #e6e0ff;
+  --un-wcc-lavender-text: #3b2e78;
+  --un-wcc-lavender-dot: #8e84eb;
+  --un-wcc-lavender-border: #dfd7fb;
+
+  --un-wcc-mint-fill: #d8f5e5;
+  --un-wcc-mint-text: #1c5739;
+  --un-wcc-mint-dot: #4bb87f;
+  --un-wcc-mint-border: #c4ecd5;
+
+  --un-wcc-sky-fill: #d8f1fa;
+  --un-wcc-sky-text: #1a4966;
+  --un-wcc-sky-dot: #4da8c9;
+  --un-wcc-sky-border: #c5e6f2;
+
+  --un-wcc-slate-fill: #e9e6f0;
+  --un-wcc-slate-text: #3d3750;
+  --un-wcc-slate-dot: #8b83a1;
+  --un-wcc-slate-border: #dcd7e6;
+
+  /* 宿主变量派生的双层表面、描边按钮与柔和阴影 */
+  --un-wcc-surface-inset: color-mix(in srgb, var(--paper, #f4f5f4) 62%, var(--sheet-2, #f2f3f2));
+  --un-wcc-btn-bg: color-mix(in srgb, var(--sheet-3, #e8e9e8) 52%, var(--sheet, #fbfbfb));
+  --un-wcc-shadow: 0 2px 12px var(--shadow-soft, rgba(0, 0, 0, 0.06));
+  --un-wcc-qr-quiet: rgb(255 255 255);
+}
+
+:root[data-color-mode="dark"] .un-wcc-root,
+:root[data-color-mode="dark"] .un-wcc-tts-drawer {
+  --un-wcc-lavender-fill: #4f46a8;
+  --un-wcc-lavender-text: #f4f1ff;
+  --un-wcc-lavender-dot: #b3bdfa;
+  --un-wcc-lavender-border: #2c2754;
+
+  --un-wcc-mint-fill: #256b48;
+  --un-wcc-mint-text: #edfff4;
+  --un-wcc-mint-dot: #8de0af;
+  --un-wcc-mint-border: #173828;
+
+  --un-wcc-sky-fill: #276885;
+  --un-wcc-sky-text: #ecfbff;
+  --un-wcc-sky-dot: #7cd8d6;
+  --un-wcc-sky-border: #1b354b;
+
+  --un-wcc-slate-fill: #3d3c57;
+  --un-wcc-slate-text: #ebe8f7;
+  --un-wcc-slate-dot: #b0abc7;
+  --un-wcc-slate-border: #222136;
+
+  --un-wcc-shadow: 0 10px 26px -14px rgba(0, 0, 0, 0.56);
+}
+
+/* 外层画布：充足的卡片呼吸间距 */
+.un-wcc-root {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 0 16px;
+  width: 100%;
+}
+
+/* Unnori 浮起卡片（--sheet 底 + 柔和阴影 + 顶部微和纸胶带条） */
+.un-wcc-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--sheet, #fbfbfb);
+  border: 1px solid var(--line, #e3e4e3);
+  border-radius: 16px;
+  padding: 20px 22px;
+  box-shadow: var(--un-wcc-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: border-color 160ms ease;
+  --un-wcc-tape: var(--line-strong, #aeb0ae);
+}
+
+.un-wcc-card:hover {
+  border-color: var(--line-2, #d0d2d0);
+}
+
+.un-wcc-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 22px;
+  width: 58px;
+  height: 5px;
+  border-radius: 0 0 5px 5px;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--un-wcc-tape) 56%, transparent),
+    color-mix(in srgb, var(--un-wcc-tape) 56%, transparent) 5px,
+    color-mix(in srgb, var(--sheet, #fbfbfb) 68%, transparent) 5px,
+    color-mix(in srgb, var(--sheet, #fbfbfb) 68%, transparent) 10px
+  );
+  pointer-events: none;
+}
+
+.un-wcc-card[data-accent="mint"] { --un-wcc-tape: var(--un-wcc-mint-dot); }
+.un-wcc-card[data-accent="sky"] { --un-wcc-tape: var(--un-wcc-sky-dot); }
+.un-wcc-card[data-accent="lavender"] { --un-wcc-tape: var(--un-wcc-lavender-dot); }
+.un-wcc-card[data-accent="slate"] { --un-wcc-tape: var(--line-strong, #aeb0ae); }
+.un-wcc-card[data-accent="warn"] { --un-wcc-tape: var(--warn, #96743b); }
+.un-wcc-card[data-accent="danger"] {
+  --un-wcc-tape: var(--danger, #b45950);
+  border-color: color-mix(in srgb, var(--danger, #b45950) 36%, var(--line, #e3e4e3));
+}
+
+.un-wcc-divider {
+  border: 0;
+  border-top: 1px dashed var(--line-2, #d0d2d0);
+  margin: 0;
+}
+
+/* 顶部主卡 Masthead（Phosphor Duotone 徽章 + 描述分层标题 + 操作组） */
+.un-wcc-hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+}
+
+.un-wcc-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.un-wcc-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.un-wcc-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.un-wcc-hero-title {
+  margin: 0;
+  font: 700 17px/1.25 var(--sans, sans-serif);
+  letter-spacing: -0.01em;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-wcc-title {
+  margin: 0;
+  font: 600 15px/1.3 var(--sans, sans-serif);
+  letter-spacing: -0.01em;
+  color: var(--ink, #1b1a1e);
+}
+
+.un-wcc-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-soft, #5c5c60);
+  line-height: 1.5;
+}
+
+.un-wcc-id-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font: 500 11.5px/1.3 var(--mono, monospace);
+  color: var(--ink-soft, #5c5c60);
+  background: var(--un-wcc-surface-inset);
+  border: 1px solid var(--line, #e3e4e3);
+  letter-spacing: 0.01em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Phosphor Duotone 徽章容器（主卡 42px / 工具卡 36px，图标走 currentColor） */
+.un-wcc-crest,
+.un-wcc-glyph {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid var(--line, #e3e4e3);
+  background: var(--sheet-2, #f2f3f2);
+  color: var(--ink-soft, #5c5c60);
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.un-wcc-crest {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  box-shadow: 0 4px 12px -6px color-mix(in srgb, currentColor 28%, transparent);
+}
+
+.un-wcc-glyph {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+
+.un-wcc-crest[data-accent="mint"],
+.un-wcc-glyph[data-accent="mint"] {
+  border-color: var(--un-wcc-mint-border);
+  background: var(--un-wcc-mint-fill);
+  color: var(--un-wcc-mint-text);
+}
+
+.un-wcc-crest[data-accent="sky"],
+.un-wcc-glyph[data-accent="sky"] {
+  border-color: var(--un-wcc-sky-border);
+  background: var(--un-wcc-sky-fill);
+  color: var(--un-wcc-sky-text);
+}
+
+.un-wcc-crest[data-accent="lavender"],
+.un-wcc-glyph[data-accent="lavender"] {
+  border-color: var(--un-wcc-lavender-border);
+  background: var(--un-wcc-lavender-fill);
+  color: var(--un-wcc-lavender-text);
+}
+
+.un-wcc-crest[data-accent="warn"],
+.un-wcc-glyph[data-accent="warn"] {
+  border-color: color-mix(in srgb, var(--warn, #96743b) 40%, var(--line, #e3e4e3));
+  background: color-mix(in srgb, var(--warn, #96743b) 14%, var(--sheet-2, #f2f3f2));
+  color: var(--warn, #96743b);
+}
+
+.un-wcc-crest[data-accent="danger"],
+.un-wcc-glyph[data-accent="danger"] {
+  border-color: color-mix(in srgb, var(--danger, #b45950) 42%, var(--line, #e3e4e3));
+  background: color-mix(in srgb, var(--danger, #b45950) 14%, var(--sheet-2, #f2f3f2));
+  color: var(--danger, #b45950);
+}
+
+/* 宿主优先功能状态胶囊：100% 追随宿主 --ok / --accent / --warn / --danger / --ink-soft */
+.un-wcc-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  width: fit-content;
+  flex: none;
+  gap: 6px;
+  padding: 2.5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  border: 1px solid var(--line, #e3e4e3);
+  background: var(--sheet-2, #f2f3f2);
+  color: var(--ink-soft, #5c5c60);
+}
+
+.un-wcc-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--ink-dim, #8b8b8f);
+}
+
+.un-wcc-pill[data-state="ok"] {
+  color: var(--ok, #19815e);
+  border-color: color-mix(in srgb, var(--ok, #19815e) 36%, var(--line, #e3e4e3));
+  background: color-mix(in srgb, var(--ok, #19815e) 12%, var(--sheet-2, #f2f3f2));
+}
+.un-wcc-pill[data-state="ok"]::before { background: var(--ok, #19815e); }
+
+.un-wcc-pill[data-state="busy"] {
+  color: var(--accent, #00a870);
+  border-color: color-mix(in srgb, var(--accent, #00a870) 38%, var(--line, #e3e4e3));
+  background: color-mix(in srgb, var(--accent, #00a870) 12%, var(--sheet-2, #f2f3f2));
+}
+.un-wcc-pill[data-state="busy"]::before { background: var(--accent, #00a870); }
+
+.un-wcc-pill[data-state="warn"] {
+  color: var(--warn, #96743b);
+  border-color: color-mix(in srgb, var(--warn, #96743b) 40%, var(--line, #e3e4e3));
+  background: color-mix(in srgb, var(--warn, #96743b) 12%, var(--sheet-2, #f2f3f2));
+}
+.un-wcc-pill[data-state="warn"]::before { background: var(--warn, #96743b); }
+
+.un-wcc-pill[data-state="danger"] {
+  color: var(--danger, #b45950);
+  border-color: color-mix(in srgb, var(--danger, #b45950) 42%, var(--line, #e3e4e3));
+  background: color-mix(in srgb, var(--danger, #b45950) 12%, var(--sheet-2, #f2f3f2));
+}
+.un-wcc-pill[data-state="danger"]::before { background: var(--danger, #b45950); }
+
+.un-wcc-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.un-wcc-mini-ico,
+.un-wcc-btn-ico,
+.un-wcc-alert-ico {
+  flex: none;
+  display: block;
+}
+
+.un-wcc-mini-ico {
+  opacity: 0.84;
+}
+
+/* 触感描边按钮：在 ctx.ui.button 宿主原语上补足统一边框质感与 Phosphor 图标排版 */
+.un-wcc-root .btn,
+.un-wcc-tts-drawer .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 33px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.un-wcc-root .btn.sm,
+.un-wcc-tts-drawer .btn.sm {
+  min-height: 31px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  border-radius: 10px;
+}
+
+.un-wcc-root .btn:not(.primary):not(.danger),
+.un-wcc-tts-drawer .btn:not(.primary):not(.danger) {
+  background: var(--un-wcc-btn-bg);
+  color: var(--ink, #1b1a1e);
+  border: 1px solid var(--line-2, #d0d2d0);
+}
+
+.un-wcc-root .btn:not(.primary):not(.danger):hover:not(:disabled),
+.un-wcc-tts-drawer .btn:not(.primary):not(.danger):hover:not(:disabled) {
+  background: var(--sheet-3, #e8e9e8);
+  color: var(--ink, #1b1a1e);
+  border-color: var(--line-strong, #aeb0ae);
+}
+
+.un-wcc-drawer-card .btn:not(.primary):not(.danger),
+.un-wcc-qr-stage .btn:not(.primary):not(.danger) {
+  background: var(--sheet, #fbfbfb);
+}
+
+.un-wcc-drawer-card .btn:not(.primary):not(.danger):hover:not(:disabled),
+.un-wcc-qr-stage .btn:not(.primary):not(.danger):hover:not(:disabled) {
+  background: var(--sheet-3, #e8e9e8);
+}
+
+.un-wcc-root .btn.primary,
+.un-wcc-tts-drawer .btn.primary {
+  font-weight: 600;
+  color: var(--un-wcc-on-accent, #ffffff);
+  box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--accent, #00a870) 55%, transparent);
+}
+
+.un-wcc-root .btn.primary:hover:not(:disabled),
+.un-wcc-tts-drawer .btn.primary:hover:not(:disabled) {
+  color: var(--un-wcc-on-accent, #ffffff);
+}
+
+.un-wcc-root .btn.danger,
+.un-wcc-tts-drawer .btn.danger {
+  background: color-mix(in srgb, var(--danger, #b45950) 8%, var(--sheet, #fbfbfb));
+  color: var(--danger, #b45950);
+  border: 1px solid color-mix(in srgb, var(--danger, #b45950) 38%, var(--line, #e3e4e3));
+}
+
+.un-wcc-root .btn.danger:hover:not(:disabled),
+.un-wcc-tts-drawer .btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger, #b45950) 16%, var(--sheet, #fbfbfb));
+  border-color: var(--danger, #b45950);
+  color: var(--danger, #b45950);
+}
+
+.un-wcc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* 三列内嵌读数格 */
+.un-wcc-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.un-wcc-stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px 15px;
+  border-radius: 12px;
+  background: var(--un-wcc-surface-inset);
+  border: 1px solid var(--line, #e3e4e3);
+  transition: border-color 150ms ease;
+}
+
+.un-wcc-stat-tile:hover {
+  border-color: var(--line-2, #d0d2d0);
+}
+
+.un-wcc-stat-tile[data-warn="true"] {
+  border-color: color-mix(in srgb, var(--warn, #96743b) 42%, var(--line, #e3e4e3));
+  background: color-mix(in srgb, var(--warn, #96743b) 10%, var(--un-wcc-surface-inset));
+}
+
+.un-wcc-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-dim, #8b8b8f);
+  line-height: 1.3;
+}
+
+.un-wcc-stat-value {
+  font: 600 14.5px/1.35 var(--sans, sans-serif);
+  color: var(--ink, #1b1a1e);
+  overflow-wrap: anywhere;
+}
+
+.un-wcc-stat-tile[data-warn="true"] .un-wcc-stat-value {
+  color: var(--warn, #96743b);
+}
+
+/* 宿主危险语义告警条（严禁用粉色替代报错，100% 走 var(--danger)） */
+.un-wcc-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--danger, #b45950) 40%, var(--line, #e3e4e3));
+  border-left: 3px solid var(--danger, #b45950);
+  background: color-mix(in srgb, var(--danger, #b45950) 9%, var(--sheet, #fbfbfb));
+  color: var(--ink, #1b1a1e);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.un-wcc-alert-ico {
+  color: var(--danger, #b45950);
+  margin-top: 2px;
+}
+
+.un-wcc-alert-text {
+  min-width: 0;
+  flex: 1;
+}
+
+/* 二维码扫码内嵌舞台 */
+.un-wcc-qr-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--un-wcc-surface-inset);
+  border: 1px dashed var(--line-2, #d0d2d0);
+}
+
+.un-wcc-qr-frame {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--un-wcc-qr-quiet);
+  border: 1px solid var(--line, #e3e4e3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  display: inline-flex;
+}
+
+.un-wcc-qr-img {
+  display: block;
+  width: min(216px, 100%);
+  height: auto;
+}
+
+.un-wcc-verify-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warn, #96743b) 8%, var(--un-wcc-surface-inset));
+  border: 1px solid color-mix(in srgb, var(--warn, #96743b) 42%, var(--line, #e3e4e3));
+}
+
+.un-wcc-verify-box > label {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.un-wcc-root input.field {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border-radius: 10px;
+  background: var(--sheet, #fbfbfb);
+  border: 1px solid var(--line-2, #d0d2d0);
+}
+
+.un-wcc-root input.field:focus {
+  border-color: var(--accent, #00a870);
+  outline: none;
+}
+
+/* 下方双列工具卡（FFmpeg / TTS） */
+.un-wcc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.un-wcc-tool-card {
+  padding: 18px 20px;
+  gap: 14px;
+}
+
+.un-wcc-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.un-wcc-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.un-wcc-info-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--un-wcc-surface-inset);
+  border: 1px solid var(--line, #e3e4e3);
+  min-width: 0;
+}
+
+.un-wcc-detail {
+  color: var(--ink-soft, #5c5c60);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.un-wcc-detail-strong {
+  color: var(--ink, #1b1a1e);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.un-wcc-detail-mono {
+  color: var(--ink-soft, #5c5c60);
+  font: 12px/1.45 var(--mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.un-wcc-tts-key-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.un-wcc-card-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-2, #d0d2d0);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.un-wcc-root .msgline,
+.un-wcc-tts-drawer .msgline {
+  margin: 0;
+}
+
+.un-wcc-progress {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  accent-color: var(--accent, #00a870);
+}
+
+/* =========================================================================
+   TTS 配置抽屉（三组清晰柔合子卡，按钮全描边，状态全走宿主语义色）
+   ========================================================================= */
+
+.un-wcc-tts-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.un-wcc-tts-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.un-wcc-drawer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--un-wcc-surface-inset);
+  border: 1px solid var(--line, #e3e4e3);
+}
+
+.un-wcc-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.un-wcc-drawer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 13.5px/1.3 var(--sans, sans-serif);
+  color: var(--ink, #1b1a1e);
+}
+
+.un-wcc-tts-service {
+  display: grid;
+  gap: 12px;
+}
+
+.un-wcc-tts-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.un-wcc-tts-lookup {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.un-wcc-tts-lookup > .btn {
+  justify-self: start;
+}
+
+.un-wcc-tts-lookup > .msgline:empty,
+.un-wcc-tts-service .msgline:empty {
+  display: none;
+}
+
+.un-wcc-tts-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-2, #d0d2d0);
+}
+
+.un-wcc-tts-key-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.un-wcc-tts-key-bar > input.field {
+  flex: 1 1 13rem;
+  width: auto;
+}
+
+.un-wcc-tts-key-bar > .btn {
+  min-height: 36px;
+}
+
+.un-wcc-tts-drawer label {
+  min-width: 0;
+}
+
+.un-wcc-tts-drawer input.field,
+.un-wcc-tts-drawer select.field {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border-radius: 10px;
+  background: var(--sheet, #fbfbfb);
+  border: 1px solid var(--line-2, #d0d2d0);
+}
+
+.un-wcc-tts-drawer input.field:focus,
+.un-wcc-tts-drawer select.field:focus {
+  border-color: var(--accent, #00a870);
+  outline: none;
+}
+
+.un-wcc-tts-discovery-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 0;
+}
+
+.un-wcc-tts-discovery-actions > select.field {
+  width: auto;
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+
+@container (max-width: 640px) {
+  .un-wcc-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container (max-width: 560px) {
+  .un-wcc-stat-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .un-wcc-root *,
+  .un-wcc-root *::before,
+  .un-wcc-root *::after,
+  .un-wcc-tts-drawer *,
+  .un-wcc-tts-drawer *::before,
+  .un-wcc-tts-drawer *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3
+
+- 修复 FFmpeg 下载未绑定 `dispatcher` 导致 `ffmpegProxyUrl` / `forceIpv4` 失效与连接句柄泄漏的问题，停用 World 时同步取消下载与局域网 TTS 扫描。
+- 修复扫码期间「重新生成」按钮空转的问题；提交验证码与取消扫码改为即时唤醒轮询，不再干等 1 秒。
+- 修复 `videoFrames` 缺省产生 `NaN`、同毫秒派生文件重名覆盖、`countContextTokens` 并发写竞态与超限体积取整显示误差；修正提示中的旧面板名与术语。
+- 按宿主优先与 Unnori 轻融合规范重构「连接与工具」主卡、双列工具卡及 TTS 配置抽屉，接入 18 枚本地 Phosphor Duotone SVG 图标（MIT，随包附 `assets/icons/phosphor/LICENSE.txt`）、宿主语义状态色与 `--accent` 动态对比度适配、12 位内容哈希构建及异步防连点/过期响应守卫。
+- 接入 `cortico/core/language.ts` 官方 `pick()` 双语配置与包外持久翻译槽位（`<dataDir>/wechat-claw/locales/<lang>.json`），补齐 `webUi().storage` 全部磁盘存储申报。
+- 更换 512×512 新图标，补齐双语 `README.md` / `README_en.md`、`ASSETS_LICENSE.md` 与真实 `.tgz` 打包校验脚本。
+
 ## 0.2.2
 
 - 微信语音按实际文件内容判断格式。修复微信把 `#!OPUS_RAW_V1` 语音声明为 MP3 的情况，使用标准 Ogg Opus 容器保留原编码帧。标准音频按当前 Provider 声明的 MIME 或别名原样投递，SILK v3 继续转为 WAV。

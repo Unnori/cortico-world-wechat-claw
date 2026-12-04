@@ -170,4 +170,20 @@ export class QuoteIndex {
     this.#writes = write.catch(() => {});
     return write;
   }
+
+  async clear(): Promise<boolean> {
+    let removed = false;
+    const clearing = this.#writes.then(async () => {
+      const file = join(this.dir, 'quote-index.json');
+      const existed = (await stat(file).catch(() => null))?.isFile() === true;
+      this.#entries = Promise.resolve([]);
+      if (existed) {
+        await rm(file, { force: true });
+        removed = true;
+      }
+    });
+    this.#writes = clearing.catch(() => {});
+    await clearing;
+    return removed;
+  }
 }

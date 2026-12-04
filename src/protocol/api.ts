@@ -245,13 +245,14 @@ export class ILinkApi {
   }
 
   /** 取登录二维码。`localTokenList` 是本地已有的 bot_token，用于识别「已绑定过」。 */
-  async fetchQrCode(localTokenList: string[] = []): Promise<{ qrcode: string; qrUrl: string }> {
+  async fetchQrCode(localTokenList: string[] = [], signal?: AbortSignal): Promise<{ qrcode: string; qrUrl: string }> {
     const data = await this.#request<{ qrcode?: string; qrcode_img_content?: string }>({
       baseUrl: this.loginBaseUrl,
       endpoint: 'ilink/bot/get_bot_qrcode?bot_type=3',
       method: 'POST',
       body: { local_token_list: localTokenList.slice(0, 10) },
       timeoutMs: 20_000,
+      signal,
       authenticated: false,
       fetchImpl: this.#fetchImpl,
       dispatcher: this.#dispatcher,

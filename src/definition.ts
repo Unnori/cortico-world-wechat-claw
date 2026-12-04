@@ -67,6 +67,7 @@ export const WECHAT_CLAW: WorldDefinition<WechatClawConfigSection> = {
           zh: '绑定状态变化：绑定成功或会话过期。',
           en: 'The binding changed: bound, or the session expired.',
         },
+        trigger: 'flush',
       },
     ],
   },

@@ -247,7 +247,7 @@ export async function installFfmpeg(opts: InstallFfmpegOptions): Promise<FfmpegR
 
     const gz = createGunzip();
     const source = Readable.fromWeb(response.body as never);
-    await pipeline(source, counter, gz, createWriteStream(temporary));
+    await pipeline(source, counter, gz, createWriteStream(temporary), opts.signal ? { signal: opts.signal } : {});
 
     const info = await stat(temporary).catch(() => null);
     if (!info || info.size < 1024 * 1024) {
