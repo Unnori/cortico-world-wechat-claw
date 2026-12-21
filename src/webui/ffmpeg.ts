@@ -43,7 +43,7 @@ export async function mountFfmpeg(
 
   const top = ui.h('div', 'un-wcc-card-top');
   const titleGroup = ui.h('div', 'un-wcc-title-group');
-  const glyph = createIconBadge(doc, 'film-strip', 'slate');
+  const glyph = createIconBadge(doc, 'nori-film', 'slate');
   const head = ui.h('div', 'un-wcc-head');
   const titleEl = ui.h('h4', 'un-wcc-title', i18n.t('panel.ffmpeg.title'));
   const descEl = ui.h('p', 'un-wcc-desc', i18n.t('panel.ffmpeg.desc'));
@@ -72,17 +72,17 @@ export async function mountFfmpeg(
   const foot = ui.h('div', 'un-wcc-card-foot');
   const downloadBtn = decorateButton(
     ui.button(i18n.t('panel.ffmpeg.download'), { variant: 'primary', size: 'sm' }),
-    'download-simple',
+    'nori-pocket-download',
     i18n.t('panel.ffmpeg.download'),
   );
   const cancelBtn = decorateButton(
     ui.button(i18n.t('panel.ffmpeg.cancel'), { size: 'sm' }),
-    'x-circle',
+    'nori-ring-cross',
     i18n.t('panel.ffmpeg.cancel'),
   );
   const removeBtn = decorateButton(
     ui.button(i18n.t('panel.ffmpeg.remove'), { variant: 'danger', size: 'sm' }),
-    'trash',
+    'nori-paper-bin',
     i18n.t('panel.ffmpeg.remove'),
   );
   cancelBtn.el.style.display = 'none';

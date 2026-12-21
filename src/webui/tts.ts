@@ -8,9 +8,9 @@ import type { LocalTtsService } from '../media/tts-local.ts';
 import type { ClientI18n } from './i18n.ts';
 import { svgIcon } from './icons.ts';
 import {
-  applyHostAccentContrast,
   createIconBadge,
   decorateButton,
+  observeHostAccentContrast,
   type DomainAccent,
   type SemanticState,
 } from './ui-kit.ts';
@@ -25,7 +25,7 @@ function catalogField(
   const box = ui.h('div', 'un-wcc-tts-lookup');
   const button = decorateButton(
     ui.button(field.button, { size: 'sm' }),
-    'list-magnifying-glass',
+    'nori-list-search',
     field.button,
   ).el;
   const select = ui.select();
@@ -97,7 +97,7 @@ function ttsForm(
   const { ui, signal } = ctx;
   const doc = ctx.root.ownerDocument;
   const body = ui.h('div', 'un-wcc-tts-drawer');
-  applyHostAccentContrast(doc, body);
+  observeHostAccentContrast(ctx, body, true);
 
   const settings = ui.h('form', 'un-wcc-tts-form');
 
@@ -160,7 +160,7 @@ function ttsForm(
   const serviceFields = ui.h('div', 'un-wcc-tts-service');
   const discover = decorateButton(
     ui.button(i18n.t('panel.tts.discover'), { size: 'sm' }),
-    'broadcast',
+    'nori-broadcast',
     i18n.t('panel.tts.discover'),
   ).el;
   const services = ui.select();
@@ -184,7 +184,7 @@ function ttsForm(
   fields.append(modelField.box, voiceField.box, ui.field(i18n.t('panel.tts.speed'), speed));
   const save = decorateButton(
     ui.button(i18n.t('panel.tts.save'), { variant: 'primary' }),
-    'floppy-disk',
+    'nori-heart-save',
     i18n.t('panel.tts.save'),
   ).el;
   save.type = 'submit';
@@ -200,7 +200,7 @@ function ttsForm(
   const credentials = ui.h('form', 'un-wcc-drawer-card');
   const keyHead = ui.h('div', 'un-wcc-drawer-head');
   const keyTitle = ui.h('span', 'un-wcc-drawer-title');
-  keyTitle.append(svgIcon(doc, 'key', 15, 'un-wcc-mini-ico'), ui.h('span', '', 'API Key'));
+  keyTitle.append(svgIcon(doc, 'nori-heart-key', 15, 'un-wcc-mini-ico'), ui.h('span', '', 'API Key'));
   const keyPill = ui.h('span', 'un-wcc-pill', state.keyConfigured ? i18n.t('panel.tts.keySaved') : i18n.t('panel.tts.keyMissing'));
   keyPill.dataset.state = state.keyConfigured ? 'ok' : 'idle';
   keyPill.setAttribute('role', 'status');
@@ -211,7 +211,7 @@ function ttsForm(
   key.setAttribute('aria-label', 'API Key');
   const saveKey = decorateButton(
     ui.button(i18n.t('panel.tts.saveKey')),
-    'key',
+    'nori-heart-key',
     i18n.t('panel.tts.saveKey'),
   ).el;
   saveKey.type = 'submit';
@@ -388,7 +388,7 @@ export async function mountTts(
 
   const top = ui.h('div', 'un-wcc-card-top');
   const titleGroup = ui.h('div', 'un-wcc-title-group');
-  const glyph = createIconBadge(doc, 'waveform', 'slate');
+  const glyph = createIconBadge(doc, 'nori-waveform', 'slate');
   const head = ui.h('div', 'un-wcc-head');
   const titleEl = ui.h('h4', 'un-wcc-title', i18n.t('panel.tts.title'));
   const descEl = ui.h('p', 'un-wcc-desc', i18n.t('panel.tts.desc'));
@@ -412,7 +412,7 @@ export async function mountTts(
   const foot = ui.h('div', 'un-wcc-card-foot');
   const configureBtn = decorateButton(
     ui.button(i18n.t('panel.tts.configure'), { variant: 'primary', size: 'sm' }),
-    'sliders-horizontal',
+    'nori-sliders',
     i18n.t('panel.tts.configure'),
   );
   foot.append(configureBtn.el);

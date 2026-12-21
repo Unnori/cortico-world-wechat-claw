@@ -214,6 +214,25 @@ describe('发送边界', () => {
     writeFileSync(file, 'x');
     expect(checkSendable(file, [join(root, 'workspace'), extra]).ok).toBe(true);
   });
+
+  it('命中黑名单目录或敏感文件时，即使父目录已放行也无条件拒绝', () => {
+    const credDir = join(root, 'wechat-claw');
+    mkdirSync(credDir, { recursive: true });
+    const tokenFile = join(credDir, 'auth.json');
+    const envFile = join(root, '.env');
+    const cfgFile = join(root, 'config.json');
+    const normalFile = join(root, 'notes.txt');
+    writeFileSync(tokenFile, '{"token":"secret"}');
+    writeFileSync(envFile, 'KEY=secret');
+    writeFileSync(cfgFile, '{}');
+    writeFileSync(normalFile, 'hello');
+
+    const denied = [credDir, envFile, cfgFile];
+    expect(checkSendable(tokenFile, [root], denied).ok).toBe(false);
+    expect(checkSendable(envFile, [root], denied).ok).toBe(false);
+    expect(checkSendable(cfgFile, [root], denied).ok).toBe(false);
+    expect(checkSendable(normalFile, [root], denied).ok).toBe(true);
+  });
 });
 
 describe('额外的放行目录配置', () => {

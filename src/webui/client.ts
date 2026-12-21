@@ -3,7 +3,7 @@
  *
  * 遵循 Unnori 宿主优先与轻融合规范：
  * - 壳层、按钮原语与状态语义色（--ok / --warn / --danger / --accent）全面追随宿主主题；
- * - 全部功能矢量图标来自本地 tools/unnori-icon-kit（Phosphor Duotone MIT），纯 createElementNS + currentColor；
+ * - 功能矢量图标采用「樱夜来信」双尺寸手绘子集（wechat-logo 走 Phosphor 品牌图标兜底），纯 createElementNS + currentColor；
  * - 全部监听带 { signal: ctx.signal }，异步操作防连点并携带请求序号守卫，避免过期轮询覆盖新状态；
  * - 支持服务端透传的外部持久用户翻译 localeOverlay。
  */
@@ -74,22 +74,22 @@ async function mountBinding(ctx: WebUiPanelContext): Promise<void> {
   const actions = ui.h('div', 'un-wcc-actions');
   const generateBtn = decorateButton(
     ui.button(i18n.t('panel.binding.generate'), { variant: 'primary', size: 'sm' }),
-    'qr-code',
+    'nori-qr',
     i18n.t('panel.binding.generate'),
   );
   const cancelBtn = decorateButton(
     ui.button(i18n.t('panel.binding.cancel'), { size: 'sm' }),
-    'x-circle',
+    'nori-ring-cross',
     i18n.t('panel.binding.cancel'),
   );
   const reconnectBtn = decorateButton(
     ui.button(i18n.t('panel.binding.reconnect'), { size: 'sm' }),
-    'arrows-clockwise',
+    'nori-petal-refresh',
     i18n.t('panel.binding.reconnect'),
   );
   const unbindBtn = decorateButton(
     ui.button(i18n.t('panel.binding.unbind'), { variant: 'danger', size: 'sm' }),
-    'link-break',
+    'nori-unlink',
     i18n.t('panel.binding.unbind'),
   );
   cancelBtn.el.style.display = 'none';
@@ -100,7 +100,7 @@ async function mountBinding(ctx: WebUiPanelContext): Promise<void> {
 
   const divider = ui.h('hr', 'un-wcc-divider');
 
-  // 三列内嵌读数格：最近消息 / 网络出口 / 可用会话槽（等宽数字 + Phosphor Duotone）
+  // 三列内嵌读数格：最近消息 / 网络出口 / 可用会话槽（等宽数字 + 樱夜来信 mini 光学稿）
   const statGrid = ui.h('div', 'un-wcc-stat-grid');
   const mkStat = (
     labelKey: 'panel.binding.lastMsg' | 'panel.binding.network' | 'panel.binding.replySlots',
@@ -115,15 +115,15 @@ async function mountBinding(ctx: WebUiPanelContext): Promise<void> {
     statGrid.append(tile);
     return { tile, kText, v };
   };
-  const lastStat = mkStat('panel.binding.lastMsg', 'clock');
-  const netStat = mkStat('panel.binding.network', 'globe-simple');
-  const slotsStat = mkStat('panel.binding.replySlots', 'stack');
+  const lastStat = mkStat('panel.binding.lastMsg', 'nori-star-clock');
+  const netStat = mkStat('panel.binding.network', 'nori-globe');
+  const slotsStat = mkStat('panel.binding.replySlots', 'nori-stack');
 
   const errorBanner = ui.h('div', 'un-wcc-alert');
   errorBanner.setAttribute('role', 'status');
   errorBanner.style.display = 'none';
   const errorText = ui.h('span', 'un-wcc-alert-text');
-  errorBanner.append(svgIcon(doc, 'warning-circle', 16, 'un-wcc-alert-ico'), errorText);
+  errorBanner.append(svgIcon(doc, 'nori-star-warning', 16, 'un-wcc-alert-ico'), errorText);
 
   // 二维码扫码舞台（未绑定且有图时展示）
   const qrStage = ui.h('div', 'un-wcc-qr-stage');

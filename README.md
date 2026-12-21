@@ -24,8 +24,8 @@
     </picture>
   </a>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=License&amp;value=MIT&amp;tone=sky&amp;mode=dark" />
-    <img src="https://readme.sqnori.com/svg/badge?label=License&amp;value=MIT&amp;tone=sky&amp;mode=light" alt="License MIT" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=Code&amp;value=MIT&amp;tone=sky&amp;mode=dark" />
+    <img src="https://readme.sqnori.com/svg/badge?label=Code&amp;value=MIT&amp;tone=sky&amp;mode=light" alt="Code: MIT" />
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=Node&amp;value=%3E%3D22&amp;tone=mint&amp;mode=dark" />
@@ -130,11 +130,11 @@
 
 | 边界项 | 实际保护措施 |
 | :--- | :--- |
-| **外发文件目录边界** | `wechat_send_image` / `wechat_send_file` 仅放行工作区、收件目录与 `sendExtraDirs`；检查前先做 `realpathSync.native`，拦截 `..` 与符号链接逃逸，后续读取复用同一规范化路径。`wechat_send_voice` 仅限工作区与收件目录。 |
-| **凭据与密钥隔离** | `bot_token`、同步游标与 `context_token` 存于 `<dataDir>/wechat-claw/`（位于工作区外，模型无法通过发送工具读取或上传），不进 `config.json`、日志或事件 `meta.raw`；TTS API Key 经 `ctx.storeSecret` 存于部署 `.env`。 |
+| **外发文件目录边界** | `wechat_send_image` / `wechat_send_file` 仅放行工作区、收件目录与 `sendExtraDirs`；检查前先做 `realpathSync.native`，拦截 `..` 与符号链接逃逸，并对部署配置、环境变量密钥及扩展数据目录执行无条件硬黑名单拦截，后续读取复用同一规范化路径。`wechat_send_voice` 仅限工作区与收件目录。 |
+| **凭据与密钥隔离** | `bot_token`、同步游标与 `context_token` 存于 `<dataDir>/wechat-claw/`（位于工作区外且被外发黑名单锁死，模型无法通过发送工具读取或上传），不进 `config.json`、日志或事件 `meta.raw`；TTS API Key 经 `ctx.storeSecret` 存于部署 `.env`。 |
 | **单人收发锁死** | 入站严格比对 `auth.userId`，丢弃非绑定用户及群消息；出站收件人钉死在绑定记录的 `userId`，不随外部消息漂移。 |
 | **联网与写入克制** | 默认 `enabled: false`、`receiveVideos: false`、`ttsEnabled: false`；FFmpeg 仅在操作者点击下载按钮时联网；局域网 GPT-SoVITS 扫描仅在点击「发现本机与局域网服务」时触发私有网段 `9880`/`9883` 探测。 |
-| **落盘透明可控** | `webUi().storage` 如实声明 `derived-cache`、`quote-index`、`ffmpeg-bin`、`credentials` 四项存储，可实时查看占用并按项清理；清理缓存或解绑均不会删除用户自定义翻译目录 `<dataDir>/wechat-claw/locales/`。 |
+| **落盘透明可控** | `webUi().storage` 如实声明 `derived-cache`、`inbox-media`、`quote-index`、`ffmpeg-bin`、`credentials` 五项存储，可实时查看占用并按项清理；清理缓存、原件或解绑均不会删除用户自定义翻译目录 `<dataDir>/wechat-claw/locales/`。 |
 
 ---
 
@@ -165,7 +165,7 @@
 | 附件收发 | `maxInboundMediaMb` | `20` | ✅ | 单条入站与出站媒体体积上限（MB） |
 | 附件收发 | `inboxDir` / `sendExtraDirs` | 空 / 空 | ❌ / ✅ | 收件目录（默认 `<工作区>/wechat-inbox`）；额外允许外发的目录列表 |
 | 图片与视频 | `imageMaxMb` / `imageMaxEdge` / `imageMaxCount` | `16` / `4096` / `10` | ✅ | 图片投递闸门（体积 MB、最长边像素、单次张数） |
-| 图片与视频 | `videoFrames` / `ffmpegSource` / `ffmpegProxyUrl` | `4` / `auto` / 空 | ✅ / ❌ / ❌ | 视频抽帧数（`0–9`）、FFmpeg 来源（`auto`/`path`/`off`）与下载专用代理 |
+| 图片与视频 | `videoFrames` / `ffmpegSource` / `ffmpegProxyUrl` | `4` / `auto` / 空 | ✅ / ❌ / ✅ | 视频抽帧数（`0–9`）、FFmpeg 来源（`auto`/`path`/`off`）与下载专用代理 |
 | 微信网络 | `networkMode` / `proxyUrl` / `forceIpv4` | `inherit` / 空 / `false` | ❌ | 微信网络出口（`inherit`/`direct`/`proxy`）、代理地址与强制 IPv4 |
 | 调试 | `nativeProgressEnabled` / `nativeVoiceEnabled` | `false` / `false` | ✅ | 试验性微信任务进度卡与原生语音条开关 |
 
@@ -257,12 +257,13 @@ pnpm check:extension <本扩展目录>
 </p>
 
 <!-- 5. 折叠微信赞赏区 -->
+<!-- UNNORI-TIP:START -->
 <details>
-<summary>☕ 请猫猫喝杯奶茶（微信赞赏与留言）</summary>
+<summary>☕ 请小狐狸喝杯奶茶（微信赞赏 · 爱发电与鸣谢名单）</summary>
 
 <p align="center">
   <em>“有钱的捧个钱场，没钱的捧个人场～啥都不捧也可以～祝身体倍儿棒！”</em><br/>
-  微信扫码赞赏时<strong>可以选择匿名</strong>，也欢迎顺手<strong>留下一句话</strong>（打个招呼或点播想看的扩展都行～）
+  <strong>优先推荐微信赞赏（0% 平台抽成，直接到账个人钱包）</strong>；微信扫码可<strong>自定义金额</strong>并选择<strong>匿名</strong>或<strong>留言</strong>。
 </p>
 
 <p align="center">
@@ -272,6 +273,21 @@ pnpm check:extension <本扩展目录>
 </p>
 
 <p align="center">
+  也可前往官方爱发电支持（约 6% 平台抽成，同样支持自定义与留言）：<a href="https://ifdian.net/a/nori-studio">ifdian.net/a/nori-studio</a><br/>
+  想上鸣谢名单的朋友，请在打赏/发电留言中写下希望展示的昵称；未留言则默认匿名致谢（保护隐私）。
+</p>
+
+<p align="center">
+  <a href="https://readme.sqnori.com/sponsor?from=cortico-world-wechat-claw">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/credits?mode=dark" />
+      <img src="https://readme.sqnori.com/svg/credits?mode=light" alt="鸣谢名单（仅展示最新几位）" />
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>独立赞助与完整鸣谢页（双语同步）：<a href="https://readme.sqnori.com/sponsor?from=cortico-world-wechat-claw">readme.sqnori.com/sponsor</a></sub></p>
+
+<p align="center">
   <sub>
     右侧表情包画师：米画师 <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a> ｜ 约稿人：@云纪<br/>
     允许日常聊天用作表情包，<strong>严禁 AI 生图/训练投喂、冒作个人 OC 或任何商业用途</strong>，完整条款见 <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a> 与 <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>。
@@ -279,6 +295,7 @@ pnpm check:extension <本扩展目录>
 </p>
 
 </details>
+<!-- UNNORI-TIP:END -->
 
 <!-- 6. 轻量撒花感谢语 + 三 OC 联名署名章 + 分层版权一行说明 -->
 <p align="center">
@@ -295,6 +312,6 @@ pnpm check:extension <本扩展目录>
 
 <p align="center">
   <sub>
-    云纪表情包（<code>Nori_*.webp</code>）画师：米画师 <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a>（约稿人 @云纪，见 <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a>）；其余装饰配图均为 AI 辅助生成（含二创改造形象），详见 <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>。本包代码采用 MIT 协议，非腾讯、微信或 Coopanion / Cortico 官方扩展。
+    云纪表情包（<code>Nori_*.webp</code>）画师：米画师 <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a>（约稿人 @云纪，见 <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a>）；界面图标另行许可，AI 辅助生成的装饰配图含二创改造形象，详见 <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>。本包代码采用 MIT 协议，非腾讯、微信或 Coopanion / Cortico 官方扩展。
   </sub>
 </p>

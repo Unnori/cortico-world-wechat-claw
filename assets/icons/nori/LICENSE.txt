@@ -1,0 +1,117 @@
+云纪手绘 · 樱夜来信｜图标使用许可协议 1.0
+Sakura Night Letters Icon License 1.0
+LicenseRef-Unnori-Icons-1.0
+
+许可人 / Licensor: © 2026 Unnori Studio（云纪 & 云洄）
+生效日期 / Effective date: 2026-12-13
+联系 / Contact: https://github.com/Unnori
+
+简体中文
+========
+
+欢迎使用、修改和分享。署名与鸣谢完全自愿。禁止商用，禁止投喂生成式 AI。
+
+1. 适用范围
+
+本许可统一适用于许可人提供的「云纪手绘 · 樱夜来信」全套图标，不分绘制批次，
+包括标准稿、小号稿、渲染图、精灵图，以及 icons-data.ts 中的 NORI_ICONS
+和软件包内对应的矢量路径数据。对于改编作品，本许可仅涉及其中源自本套图标的部分。
+工具代码、独立授权的装饰、约稿作品和第三方素材各依其自身许可使用。
+
+2. 允许的使用
+
+在遵守第 4 条的前提下，许可人授予任何个人或组织全球范围、免费、非独占的许可，
+可出于非商业目的复制、展示、修改、改色、转换格式、分享和再分发图标。
+可以单独分享，也可以随非商业软件、扩展、网站、主题或文档分发。
+允许通过 GitHub、npm 等渠道正常托管、下载、缓存、安装和运行。
+
+3. 自愿鸣谢
+
+无论自用、修改还是公开分发，署名、鸣谢、来源链接和改动说明均非使用条件。
+如愿意，可写「图标：云纪手绘 · 樱夜来信 / Unnori Studio」。
+欢迎随图标转交本许可，方便他人了解使用边界。你可以为自己的独立作品另选许可，
+无需采用与图标相同的许可；再分发不会扩大对原图的授权。
+
+4. 两项限制
+
+（一）禁止商用。不得以获取商业利益或报酬为目的使用图标，包括出售图标、
+用于付费产品或服务、商业推广或有偿委托交付。免费下载不等于非商业使用。
+
+（二）禁止投喂生成式 AI。不得将图稿或可还原图形的数据提供给生成式模型，
+也不得为此收集、制作或提供数据集。禁止用途包括训练、微调、LoRA、图生图、
+垫图、风格参考、重绘，以及将 SVG 源文、路径数组、图标截图等放入模型上下文。
+无论是否盈利、模型在本地或云端运行、服务是否承诺不用于训练，均适用本项限制。
+
+5. 工具与界面
+
+非商业软件即使包含 AI 功能，也可以在界面中正常显示图标，前提是图稿不进入
+生成式模型。编程助手可以按 ID、名称和用途等不含图形的文字信息选图。
+普通工具可以在本地检索、复制、校验、转换、打包和渲染图标。
+
+6. 其他权利
+
+本许可不撤回此前已授予的权利，也不限制依法无需许可即可进行的使用。
+如需本许可范围以外的授权，请事先联系许可人取得书面许可。
+
+
+English
+=======
+
+You are welcome to use, modify and share these icons. Credit is entirely
+optional. No commercial use. No input to generative AI.
+
+1. Scope
+
+This license applies uniformly to all Sakura Night Letters icons offered by
+the Licensor, regardless of when they were drawn. It covers both standard and
+mini artwork, rendered images, sprites, the NORI_ICONS table in icons-data.ts
+and corresponding vector paths in software bundles. In adaptations, it covers
+only the parts derived from these icons. Tooling code, separately licensed
+ornaments, commissioned works and third-party assets retain their own terms.
+
+2. Permitted uses
+
+Subject to Section 4, the Licensor grants any individual or organization a
+worldwide, royalty-free, non-exclusive license to copy, display, modify,
+recolor, convert, share and redistribute the icons for non-commercial purposes.
+You may share them on their own or with non-commercial software, extensions,
+websites, themes or documentation. Ordinary hosting, downloading, caching,
+installation and use through channels such as GitHub and npm are permitted.
+
+3. Optional credit
+
+Attribution, acknowledgements, source links and change notices are optional
+for all uses, including modifications and public redistribution. If you wish,
+you may write “Icons: Sakura Night Letters / Unnori Studio”.
+Passing along this license is appreciated so others know the terms. You may
+license your independent work as you choose. No share-alike requirement applies;
+redistribution does not expand the rights granted in the original artwork.
+
+4. Two restrictions
+
+(a) No commercial use. Do not use the icons for commercial advantage or
+compensation, including selling the icons, incorporating them into paid
+products or services, advertising a business or delivering paid commissions.
+A free download does not, by itself, make a use non-commercial.
+
+(b) No input to generative AI. Do not supply the artwork or data from which
+it can be reconstructed to a generative model, or collect, create or provide
+datasets for that purpose. This includes training, fine-tuning, LoRA,
+image-to-image generation, reference images, style guidance, redrawing and
+placing SVG source, path arrays or screenshots of the icons in model context.
+This applies even to non-commercial use, whether models run locally or in the
+cloud, and even if a service promises not to train on inputs.
+
+5. Tools and interfaces
+
+Non-commercial software with AI features may display the icons in its
+interface as long as the artwork is not sent to a generative model. Coding
+assistants may select icons by non-graphical metadata such as IDs, names and
+intended uses. Ordinary local tools may search, copy, validate, convert,
+package and render the icons.
+
+6. Other rights
+
+This license does not revoke rights previously granted or restrict uses
+permitted by law without a license. For uses outside this license, contact
+the Licensor in advance for written permission.

@@ -301,6 +301,38 @@ describe('MediaTransfer 上传与下载', () => {
       await server.close();
     }
   });
+
+  it('常规 CDN 下载与上传在连接挂起时按超时中止，流式下载超限时即时拒收', async () => {
+    const server = await startFakeServer();
+    try {
+      const api = makeApi(server.baseUrl);
+      const hangingFetch = asCompatFetch((_url: string, init?: { signal?: AbortSignal }) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new DOMException('Aborted', 'AbortError')), { once: true });
+      }));
+      const media = new MediaTransfer({
+        api,
+        cdnBaseUrl: server.cdnBaseUrl,
+        fetchImpl: hangingFetch,
+        uploadTimeoutMs: 40,
+        downloadTimeoutMs: 40,
+      });
+      await expect(media.download({ encryptedQueryParam: 'download-param-hang' })).rejects.toThrow(/CDN 下载超时/);
+      await expect(media.upload({ bytes: Buffer.from('abc'), toUserId: 'wx-user', mediaType: 1 })).rejects.toThrow(/CDN 上传超时/);
+
+      // 无 Content-Length 的分块流超出 maxBytes 时立刻终止
+      const streamFetch = asCompatFetch(async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(64));
+          controller.enqueue(new Uint8Array(64));
+          controller.close();
+        },
+      }), { status: 200 }));
+      const streamMedia = new MediaTransfer({ api, cdnBaseUrl: server.cdnBaseUrl, fetchImpl: streamFetch });
+      await expect(streamMedia.download({ encryptedQueryParam: 'download-param-big', maxBytes: 80 })).rejects.toThrow(/超过上限/);
+    } finally {
+      await server.close();
+    }
+  });
 });
 
 describe('入站文件类型', () => {

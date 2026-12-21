@@ -130,6 +130,7 @@ export interface RenderOptions {
   /** 单条媒体字节上限；超过就只留占位。 */
   maxBytes: number;
   cdnOnly?: boolean;
+  signal?: AbortSignal;
 }
 
 /**
@@ -337,6 +338,7 @@ async function fetchItem(
         aesKeyHex: img?.aeskey,
         maxBytes: opts.maxBytes,
         cdnOnly: opts.cdnOnly,
+        signal: opts.signal,
       });
       const mime = sniffImageMime(bytes) || 'image/jpeg';
       const path = await saveMedia({
@@ -363,6 +365,7 @@ async function fetchItem(
         aesKeyBase64: ref.aes_key,
         maxBytes: opts.maxBytes,
         cdnOnly: opts.cdnOnly,
+        signal: opts.signal,
       });
       const name = String(file?.file_name ?? '');
       const mime = mimeForInbound(bytes, name);
@@ -383,6 +386,7 @@ async function fetchItem(
         aesKeyBase64: ref.aes_key,
         maxBytes: opts.maxBytes,
         cdnOnly: opts.cdnOnly,
+        signal: opts.signal,
       });
       const mime = mimeForInbound(bytes, '', 'video/mp4');
       const path = await saveMedia({
@@ -401,6 +405,7 @@ async function fetchItem(
       aesKeyBase64: ref.aes_key,
       maxBytes: opts.maxBytes,
       cdnOnly: opts.cdnOnly,
+      signal: opts.signal,
     });
     const dir = join(opts.inboxDir, 'voices');
     let voiceConversion: string | undefined;

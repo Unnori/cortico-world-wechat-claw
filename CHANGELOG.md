@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4 · 樱夜来信图标、安全沙箱加固与双语体验
+
+- WebUI 17 枚功能图标切换为「云纪手绘 · 樱夜来信」双尺寸光学矢量图标（`≤ 18px` 自动选用 `-mini` 光学稿，保留 `wechat-logo` 作为 Phosphor 品牌兜底），同步升级为作坊 OKLCH 齐明度点缀色板，补齐键盘 `:focus-visible` 焦点环与 TTS 抽屉主题对比度监听。
+- 强化外发文件沙箱纵深：新增敏感路径硬黑名单，即使 `sendExtraDirs` 误填包含部署根目录的路径，部署配置文件、环境变量密钥文件与扩展凭据目录仍无条件拒绝外发；`wechat_status` 新增 `voiceSendRoots` 清晰区分语音与通用媒体的允许目录。
+- 为微信 CDN 上传与常规媒体下载补齐默认超时与取消信号透传，并将下载改为流式增量体积截断，避免异常连接卡死收发队列。
+- `webUi().storage` 新增「收件目录原件」（`inbox-media`）存储统计与按项清理；`stop()` 补齐后台 FFmpeg 下载任务与在途发送收尾等待，并完善 Windows 下二进制运行占用的友好报错。
+- 修正 `ffmpegProxyUrl` 为热生效（`x-hot: true`）并补齐需重启配置项的生效时机说明；将面向人类 WebUI 面板的服务端校验错误、目录查询提示与连接状态全面接入双语词典，`wechat-claw.link` 事件补齐 `senderKey`。
+- 同步双语 README 赞赏与鸣谢区（`UNNORI-TIP`）、`Code | MIT` 贴纸徽章、分层版权声明 `ASSETS_LICENSE.md` 及验包脚本对「樱夜来信」双尺寸配对的核验。
+
 ## 0.2.3
 
 - 修复 FFmpeg 下载未绑定 `dispatcher` 导致 `ffmpegProxyUrl` / `forceIpv4` 失效与连接句柄泄漏的问题，停用 World 时同步取消下载与局域网 TTS 扫描。

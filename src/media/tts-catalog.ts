@@ -1,3 +1,4 @@
+import { DEFAULT_I18N, formatMessage, type WechatLocaleDict } from '../locales/index.ts';
 import { ttsSpeechUrl } from './tts.ts';
 
 export interface TtsChoice {
@@ -16,17 +17,17 @@ const SILICONFLOW_HOSTS = new Set(['api.siliconflow.cn', 'api.siliconflow.com', 
 const SILICONFLOW_TTS_MODELS = new Set(['FunAudioLLM/CosyVoice2-0.5B', 'fnlp/MOSS-TTSD-v0.5']);
 const SILICONFLOW_PRESETS = ['alex', 'benjamin', 'charles', 'david', 'anna', 'bella', 'claire', 'diana'];
 
-function siliconFlowUrl(baseUrl: unknown): URL {
-  if (typeof baseUrl !== 'string' || !baseUrl.trim()) throw new Error('请先填写 TTS 服务地址。');
-  const url = ttsSpeechUrl(baseUrl.trim());
+function siliconFlowUrl(baseUrl: unknown, dict: WechatLocaleDict): URL {
+  if (typeof baseUrl !== 'string' || !baseUrl.trim()) throw new Error(dict['server.tts.enterUrlFirst']);
+  const url = ttsSpeechUrl(baseUrl.trim(), 'openai', dict);
   // Catalog requests may use the saved key from an unfinished form. Only send it to the known HTTPS API.
   if (url.protocol !== 'https:' || url.port || !SILICONFLOW_HOSTS.has(url.hostname) || url.pathname !== '/v1/audio/speech') {
-    throw new Error('此服务暂无可用的 TTS 列表查询，请手动填写。');
+    throw new Error(dict['server.tts.noCatalogSupport']);
   }
   return url;
 }
 
-async function catalogRows(url: URL, key: string, kind: 'models' | 'voices'): Promise<unknown[]> {
+async function catalogRows(url: URL, key: string, kind: 'models' | 'voices', dict: WechatLocaleDict): Promise<unknown[]> {
   const endpoint = new URL(kind === 'models' ? '/v1/models?type=audio' : '/v1/audio/voice/list', url);
   let response: Response;
   try {
@@ -36,25 +37,29 @@ async function catalogRows(url: URL, key: string, kind: 'models' | 'voices'): Pr
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
-    throw new Error('TTS 列表请求失败，请检查网络后重试。');
+    throw new Error(dict['server.tts.listNetworkFailed']);
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     if (response.status === 401 || response.status === 403) {
-      throw new Error(`TTS 列表鉴权失败（HTTP ${response.status}），请检查已保存的 API Key。`);
+      throw new Error(formatMessage(dict['server.tts.listAuthFailed'], { status: response.status }));
     }
-    throw new Error(`TTS 列表请求失败（HTTP ${response.status}）。`);
+    throw new Error(formatMessage(dict['server.tts.listHttpFailed'], { status: response.status }));
   }
   const payload = await response.json().catch(() => null) as { data?: unknown; results?: unknown; result?: unknown } | null;
   const rows = kind === 'models' ? payload?.data : payload?.results ?? payload?.result;
-  if (!Array.isArray(rows)) throw new Error('TTS 服务未返回可识别的列表。');
+  if (!Array.isArray(rows)) throw new Error(dict['server.tts.listMalformed']);
   return rows;
 }
 
-export async function listTtsModels(baseUrl: unknown, key: string): Promise<TtsCatalog> {
-  const url = siliconFlowUrl(baseUrl);
-  if (!key) throw new Error('请先保存硅基流动 API Key，再获取模型。');
-  const rows = await catalogRows(url, key, 'models');
+export async function listTtsModels(
+  baseUrl: unknown,
+  key: string,
+  dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh'),
+): Promise<TtsCatalog> {
+  const url = siliconFlowUrl(baseUrl, dict);
+  if (!key) throw new Error(dict['server.tts.requireSfKey']);
+  const rows = await catalogRows(url, key, 'models', dict);
   const ids = new Set<string>();
   for (const row of rows) {
     const id = (row as { id?: unknown } | null)?.id;
@@ -63,17 +68,22 @@ export async function listTtsModels(baseUrl: unknown, key: string): Promise<TtsC
   return { choices: [...ids].map(id => ({ value: id, label: id })) };
 }
 
-export async function listTtsVoices(baseUrl: unknown, modelValue: unknown, key: string): Promise<TtsCatalog> {
-  const url = siliconFlowUrl(baseUrl);
-  if (typeof modelValue !== 'string' || !modelValue.trim()) throw new Error('请先选择或填写 TTS 模型。');
+export async function listTtsVoices(
+  baseUrl: unknown,
+  modelValue: unknown,
+  key: string,
+  dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh'),
+): Promise<TtsCatalog> {
+  const url = siliconFlowUrl(baseUrl, dict);
+  if (typeof modelValue !== 'string' || !modelValue.trim()) throw new Error(dict['server.tts.enterModelFirst']);
   const model = modelValue.trim();
   const choices: TtsChoice[] = SILICONFLOW_TTS_MODELS.has(model)
     ? SILICONFLOW_PRESETS.map(id => ({ value: model + ':' + id, label: id, source: 'preset' }))
     : [];
-  if (!key) return { choices, note: '保存 API Key 后可查询账号自定义音色。' };
+  if (!key) return { choices, note: dict['server.tts.saveKeyForCustomVoices'] };
 
   try {
-    const rows = await catalogRows(url, key, 'voices');
+    const rows = await catalogRows(url, key, 'voices', dict);
     const seen = new Set(choices.map(choice => choice.value));
     for (const raw of rows) {
       const row = raw as { model?: unknown; uri?: unknown; customName?: unknown } | null;
@@ -88,6 +98,11 @@ export async function listTtsVoices(baseUrl: unknown, modelValue: unknown, key: 
     return { choices };
   } catch (error) {
     if (!choices.length) throw error;
-    return { choices, note: '自定义音色未能获取。' + (error instanceof Error ? error.message : '') };
+    return {
+      choices,
+      note: formatMessage(dict['server.tts.customVoicesFailed'], {
+        detail: error instanceof Error ? error.message : '',
+      }).trim(),
+    };
   }
 }

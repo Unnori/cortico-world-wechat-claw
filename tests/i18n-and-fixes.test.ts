@@ -182,12 +182,25 @@ describe('本次扫描修复项与存储声明回归验证', () => {
 
       const decl = world.webUi('ja');
       const parts = decl.storage ?? [];
-      expect(parts.map((p) => p.key)).toEqual(['derived-cache', 'quote-index', 'ffmpeg-bin', 'credentials']);
+      expect(parts.map((p) => p.key)).toEqual(['derived-cache', 'inbox-media', 'quote-index', 'ffmpeg-bin', 'credentials']);
+      expect(parts.find((p) => p.key === 'inbox-media')?.danger).toBe(true);
       expect(parts.find((p) => p.key === 'credentials')?.danger).toBe(true);
+
+      // 收件原件统计与清理不影响 .derived 派生缓存和自定义 locales/
+      const inboxFilesDir = join(dir, 'workspace', 'wechat-inbox', 'files');
+      mkdirSync(inboxFilesDir, { recursive: true });
+      writeFileSync(join(inboxFilesDir, 'doc.pdf'), Buffer.alloc(1024));
+      const inboxPart = parts.find((p) => p.key === 'inbox-media')!;
+      expect(inboxPart.stat()).toContain('1');
 
       // 透传给面板的 localeOverlay 生效
       const state = await decl.invoke!('binding', 'state', []) as { localeOverlay?: Record<string, string> };
       expect(state.localeOverlay).toEqual({ 'panel.binding.sheet': 'WeChat 接続' });
+
+      // 清理收件原件时保留 .derived
+      expect(await inboxPart.clear()).toContain('1');
+      expect(existsSync(join(derivedPath, 'sample.jpg'))).toBe(true);
+      expect(await inboxPart.clear()).toContain('already empty');
 
       // 清理派生缓存与引用索引
       const derived = parts.find((p) => p.key === 'derived-cache')!;
@@ -204,6 +217,50 @@ describe('本次扫描修复项与存储声明回归验证', () => {
       const creds = parts.find((p) => p.key === 'credentials')!;
       await creds.clear();
       expect(existsSync(jaFile)).toBe(true);
+    } finally {
+      await world.stop();
+    }
+  });
+
+  it('英文面板下服务端校验报错、目录提示与状态文案返回英文，且 EVENT_LINK 携带 senderKey', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wcc-en-panel-'));
+    dirs.push(dir);
+    const events: EventEnvelope[] = [];
+    const host = makeFakeHost();
+    host.pushEvent = async (e) => {
+      const env = { ...e, cursor: events.length + 1, origin: e.origin ?? 'internal', contextDelivery: 'deliver' } as EventEnvelope;
+      events.push(env);
+      return env;
+    };
+    const cfg = { ...WECHAT_CLAW_DEFAULTS };
+    const world = new WechatClawWorld({
+      cfg,
+      botDir: dir,
+      dataDir: dir,
+      timezone: 'Asia/Shanghai',
+      persistTtsSettings: (s) => { Object.assign(cfg, s); },
+    });
+    const enBeforeStart = world.webUi('en').invoke!;
+    await expect(enBeforeStart('binding', 'start', [])).rejects.toThrow(/Enable it under World extensions/);
+    await expect(enBeforeStart('binding', 'reconnect', [])).rejects.toThrow(/not bound yet/);
+
+    await world.start(host);
+    try {
+      const enInvoke = world.webUi('en').invoke!;
+      await expect(Promise.resolve().then(() => enInvoke('binding', 'tts-save-settings', [{
+        ttsEnabled: true, ttsBaseUrl: '', ttsModel: '', ttsVoice: '', ttsSpeed: 1,
+      }]))).rejects.toThrow(/Enter a service URL/);
+      await expect(enInvoke('binding', 'tts-list-models', ['https://example.test/v1'])).rejects.toThrow(/enter values manually/);
+      const localVoices = await enInvoke('binding', 'tts-list-voices', ['http://127.0.0.1:9880', 'gpt-sovits', 'gpt-sovits']) as { note?: string };
+      expect(localVoices.note).toContain('Leave blank');
+
+      const enGroups = wechatClawConfigGroups('en');
+      const mediaGroup = enGroups.find((g) => g.id === 'world:wechat-claw:visual-media')!;
+      expect(mediaGroup.schema.properties['worlds.wechat-claw.ffmpegProxyUrl']?.['x-hot']).toBe(true);
+      expect(mediaGroup.schema.properties['worlds.wechat-claw.ffmpegSource']?.description).toMatch(/restart this extension/i);
+
+      await enInvoke('binding', 'unbind', []);
+      expect(events.find((e) => e.type === 'wechat-claw.link')?.senderKey).toBe('wechat-claw');
     } finally {
       await world.stop();
     }
@@ -239,7 +296,10 @@ describe('Prompt 预算与 WebUI 内容哈希产物校验', () => {
         expect(raw).not.toMatch(/\bdocument\.body\b/);
       }
     }
+    expect(existsSync(join(ROOT, 'assets', 'icons', 'nori', 'LICENSE.txt'))).toBe(true);
+    expect(readFileSync(join(ROOT, 'assets', 'icons', 'nori', 'LICENSE.txt'), 'utf8')).toMatch(/^LicenseRef-Unnori-Icons-1\.0$/m);
     expect(existsSync(join(ROOT, 'assets', 'icons', 'phosphor', 'LICENSE.txt'))).toBe(true);
+    expect(pkg.files ?? []).toContain('assets/icons/nori');
     expect(pkg.files ?? []).toContain('assets/icons/phosphor');
   });
 });

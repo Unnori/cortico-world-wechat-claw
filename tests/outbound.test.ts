@@ -288,6 +288,23 @@ describe('出站媒体', () => {
     await world.stop();
   });
 
+  it('即使 sendExtraDirs 误填部署根目录，凭据目录、config.json 与 .env 也始终拒绝外发', async () => {
+    const { world } = await boundWorld({ sendExtraDirs: '.' });
+    const envFile = join(scratchDir, '.env');
+    const envLocalFile = join(scratchDir, '.env.local');
+    const cfgFile = join(scratchDir, 'config.json');
+    const authFile = join(scratchDir, 'wechat-claw', 'auth.json');
+    writeFileSync(envFile, 'SECRET=1');
+    writeFileSync(envLocalFile, 'SECRET=2');
+    writeFileSync(cfgFile, '{}');
+
+    const sendFile = world.tools().find((tool) => tool.name === 'wechat_send_file')!;
+    for (const blocked of [envFile, envLocalFile, cfgFile, authFile]) {
+      await expect(sendFile.handler({ path: blocked }, call)).rejects.toThrow(/不在允许发送的范围里/);
+    }
+    await world.stop();
+  });
+
   it('收件目录里的文件发得回去（收到的能改、能发）', async () => {
     const { world, server: srv } = await boundWorld();
     const inbox = world.envPromptVars()['wechat.inbox']!;

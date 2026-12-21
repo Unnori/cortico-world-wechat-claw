@@ -237,7 +237,7 @@ const CONFIG_FIELD_BLUEPRINTS: Record<ConfigFieldKey, FieldBlueprint> = {
   ffmpegProxyUrl: {
     titleKey: 'config.field.ffmpegProxyUrl.title',
     descKey: 'config.field.ffmpegProxyUrl.desc',
-    schema: { type: 'string', 'x-hot': false },
+    schema: { type: 'string', 'x-hot': true },
   },
   imageMaxMb: {
     titleKey: 'config.field.imageMaxMb.title',

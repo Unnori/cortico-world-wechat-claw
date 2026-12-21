@@ -10,13 +10,13 @@
  *
  * ## 文件落在哪、能发什么
  *
- * 收来的媒体直接落进**桌宠工作区的收件目录**（`paths.ts`），不是插件自己的数据目录：
+ * 收来的媒体直接落进**桌宠工作区的收件目录**（`paths.ts`），不是本扩展自己的数据目录：
  * 那里桌宠本来就伸得进去，于是「发给我看看」之后它能读、能改、还能发回来。
  *
  * 反过来，`wechat_send_image` / `wechat_send_file` 只接受**工作区（与收件目录、配置里额外
- * 放行的目录）内**的路径。这条边界是安全设计的核心：插件自己的配置与凭据（`<dataDir>/wechat-claw/`
- * 下的 `auth.json`、`context-tokens.json`）在工作区外面，所以即使模型被说服「把它自己的令牌发出去」，
- * 也拿不到那些字节。
+ * 放行的目录）内**的路径。这条边界是安全设计的核心：本扩展自己的配置与凭据（`<dataDir>/wechat-claw/`
+ * 下的 `auth.json`、`context-tokens.json`）在允许范围之外（且被硬黑名单无条件排除），所以即使模型被说服
+ * 「把它自己的令牌发出去」，也拿不到那些字节。
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -43,7 +43,7 @@ import type {
 } from 'cortico/core/types.ts';
 import type { Language } from 'cortico/core/language.ts';
 import { nowIso } from 'cortico/core/util.ts';
-import { createWechatI18n, formatMessage, normalizeLang } from './locales/index.ts';
+import { createWechatI18n, DEFAULT_I18N, formatMessage, normalizeLang, type WechatLocaleDict } from './locales/index.ts';
 
 import { ILinkApi, ILinkError, MAX_TEXT_CHARS, DEFAULT_BASE_URL, DEFAULT_CDN_BASE_URL, errorText, isAbort } from './protocol/api.ts';
 import { MediaTransfer } from './protocol/media.ts';
@@ -69,12 +69,17 @@ import { synthesizeMp3, TTS_MAX_CHARS, ttsSecretName, validateTtsSettings } from
 import { listTtsModels, listTtsVoices } from './media/tts-catalog.ts';
 import { discoverLocalTts, listLocalTtsModels, localTtsVoices, type LocalTtsService } from './media/tts-local.ts';
 import {
+  canonicalPath,
   checkSendable,
+  DERIVED_DIR_NAME,
   derivedDir,
   ensureGitIgnored,
+  isDeploymentProtectedFile,
+  isInsideRoot,
   parseDirList,
   resolveInboxDir,
   resolveWorkspaceDir,
+  type SendableCheck,
 } from './paths.ts';
 import {
   MAX_SEGMENT_THRESHOLD,
@@ -166,6 +171,7 @@ interface BindingState {
   verifyCode: string;
   error: string;
   errorCode: string;
+  errorDetail: string;
   refreshCount: number;
   baseUrl: string;
 }
@@ -192,11 +198,16 @@ export interface WechatClawWorldOptions {
   persistTtsSettings?: (settings: TtsSettings) => void;
 }
 
-function ttsPanelService(protocol: unknown, address: unknown, defaults?: TtsSettings): { protocol: TtsProtocol; baseUrl: string } {
+function ttsPanelService(
+  protocol: unknown,
+  address: unknown,
+  defaults?: TtsSettings,
+  dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh'),
+): { protocol: TtsProtocol; baseUrl: string } {
   const selected = protocol ?? defaults?.ttsProtocol ?? 'openai';
-  if (selected !== 'openai' && selected !== 'gpt-sovits') throw new Error('TTS 服务类型无效。');
+  if (selected !== 'openai' && selected !== 'gpt-sovits') throw new Error(dict['server.tts.invalidProtocol']);
   const baseUrl = address ?? defaults?.ttsBaseUrl ?? '';
-  if (typeof baseUrl !== 'string') throw new Error('TTS 服务地址无效。');
+  if (typeof baseUrl !== 'string') throw new Error(dict['server.tts.invalidUrl']);
   return { protocol: selected, baseUrl: baseUrl.trim() };
 }
 
@@ -357,6 +368,7 @@ export class WechatClawWorld implements World {
   #started = false;
   #startedAt = '';
   #lastError = '';
+  #lastErrorCode = '';
   #lastMessageAt = '';
   #contextCount = 0;
   #outbound = Promise.resolve();
@@ -365,8 +377,9 @@ export class WechatClawWorld implements World {
   #wechatRunSources = new Map<string, { auth: AuthRecord; token: string }>();
   #wechatRun: WechatRun | null = null;
   #runState: RunPhase['state'] | undefined;
-  /** 停止或解绑时，用它提前结束节奏等待。 */
+  /** 停止或解绑时，用它提前结束节奏等待与在途媒体传输。 */
   #sleepWake: (() => void) | null = null;
+  #lifecycleAbort: AbortController | null = null;
   #lastInboundTiming: { receivedAt: string; receiveDelayMs: number; queueMs: number; processingMs: number } | null = null;
   #lastInboundAttachments: InboundAttachment[] = [];
   #networkProblem = '';
@@ -374,6 +387,7 @@ export class WechatClawWorld implements World {
   /** ffmpeg 安装进度；null 表示没在装。 */
   #ffmpegInstall: (InstallProgress & { startedAt: number }) | null = null;
   #ffmpegInstallAbort: AbortController | null = null;
+  #ffmpegInstallTask: Promise<void> | null = null;
   /** 输入状态与正文分开排队，避免旧请求覆盖新一段的提示。 */
   #typingQueue = Promise.resolve();
   #typingTicket: { api: ILinkApi; to: string; contextToken: string; value: string } | null = null;
@@ -443,8 +457,8 @@ export class WechatClawWorld implements World {
     try {
       switch (name) {
         case 'wechat_send': return await this.#queueReply(ctx, () => this.#toolSendText(args, ctx.signal));
-        case 'wechat_send_image': return await this.#queueReply(ctx, () => this.#toolSendMedia(args, 'image'));
-        case 'wechat_send_file': return await this.#queueReply(ctx, () => this.#toolSendMedia(args, 'file'));
+        case 'wechat_send_image': return await this.#queueReply(ctx, () => this.#toolSendMedia(args, 'image', ctx.signal));
+        case 'wechat_send_file': return await this.#queueReply(ctx, () => this.#toolSendMedia(args, 'file', ctx.signal));
         case 'wechat_send_voice': return await this.#queueReply(ctx, () => this.#toolSendVoice(args, ctx.signal));
         case 'wechat_speak': return await this.#queueReply(ctx, () => this.#toolSpeak(args, ctx.signal));
         case 'wechat_status': return this.#toolStatus(args);
@@ -455,6 +469,12 @@ export class WechatClawWorld implements World {
       ctx.log?.warn?.(`微信工具失败：${name}`, { error: errorText(err) });
       throw err;
     }
+  }
+
+  #activeSignal(signal?: AbortSignal): AbortSignal | undefined {
+    const life = this.#lifecycleAbort?.signal;
+    if (signal && life) return AbortSignal.any([signal, life]);
+    return signal ?? life ?? undefined;
   }
 
   #queueReply(ctx: ToolCallContext, send: () => Promise<string>): Promise<string> {
@@ -484,7 +504,7 @@ export class WechatClawWorld implements World {
    *
    * 不用「最近一条消息的发送者」当目标——那样任何人只要能让一条消息进入收件流
    * （群聊成员、服务通知、陌生人），回复目标就会被改写成对方，文件和文字都会发错人。
-   * 这个插件只服务一对一私聊，所以收件人钉死在绑定记录里。
+   * 本扩展只服务一对一私聊，所以收件人钉死在绑定记录里。
    */
   async #replyTarget(): Promise<ReplyTarget> {
     const auth = this.#auth;
@@ -524,12 +544,19 @@ export class WechatClawWorld implements World {
     }
   }
 
-  async #sendReply(target: ReplyTarget, message: WeixinMessage, sent: number, total: number, quoteMedia: QuoteMedia[] = []) {
+  async #sendReply(
+    target: ReplyTarget,
+    message: WeixinMessage,
+    sent: number,
+    total: number,
+    quoteMedia: QuoteMedia[] = [],
+    signal?: AbortSignal,
+  ) {
     try {
       this.#assertReplyActive(target);
       const scope = this.#wechatRun;
       const runId = scope?.sentStart && scope.auth === target.auth && scope.token === target.context.token ? scope.id : undefined;
-      const response = await this.#requireApi().sendMessage(runId ? { ...message, run_id: runId } : message);
+      const response = await this.#requireApi().sendMessage(runId ? { ...message, run_id: runId } : message, this.#activeSignal(signal));
       await this.#recordReply(target, 'sent');
       await this.#rememberQuote(target.auth, target.to, { ...message, message_id: response?.message_id }, quoteMedia);
       return response;
@@ -574,7 +601,7 @@ export class WechatClawWorld implements World {
         sleptMs += waitMs;
       }
       signal?.throwIfAborted();
-      await this.#sendReply(target, textMessage({ to, text: chunks[i]!, contextToken }), i, chunks.length);
+      await this.#sendReply(target, textMessage({ to, text: chunks[i]!, contextToken }), i, chunks.length, [], signal);
     }
 
     this.#host?.log?.info?.('微信已发送文本', {
@@ -659,13 +686,13 @@ export class WechatClawWorld implements World {
    * **出去之前先过边界**：只有工作区（与收件目录、配置里额外放行的目录）里的文件能发。
    * 检查返回的是规范化后的真实路径，后面 `stat`/`readFile` 都用它——检查的和读的是同一个对象。
    */
-  async #toolSendMedia(args: Record<string, unknown>, requested: 'image' | 'file'): Promise<string> {
+  async #toolSendMedia(args: Record<string, unknown>, requested: 'image' | 'file', signal?: AbortSignal): Promise<string> {
     const rawPath = String(args.path ?? '').trim();
     if (!rawPath) throw new Error('path 不能为空。');
     if (!isAbsolute(rawPath)) throw new Error(`path 必须是绝对路径：${rawPath}`);
 
     const roots = this.#sendRoots();
-    const checked = checkSendable(rawPath, roots);
+    const checked = this.#checkAllowedPath(rawPath, roots);
     if (!checked.ok) {
       if (checked.reason === 'missing') throw new Error(`找不到文件：${rawPath}`);
       throw new Error(
@@ -685,6 +712,7 @@ export class WechatClawWorld implements World {
       throw new Error(`文件超过上限（${(info.size / 1024 / 1024).toFixed(1)} MB > ${Math.round(maxBytes / 1024 / 1024)} MB）。`);
     }
 
+    const activeSignal = this.#activeSignal(signal);
     const { to } = target;
     const contextToken = target.context.token;
     const caption = String(args.caption ?? '').trim();
@@ -692,7 +720,7 @@ export class WechatClawWorld implements World {
     const chunks = caption ? this.#splitToFit(caption, remaining - 1) : [];
     const total = chunks.length + 1;
     this.#ensureReplyCapacity(total, remaining);
-    const bytes = await readFile(filePath);
+    const bytes = await readFile(filePath, activeSignal ? { signal: activeSignal } : undefined);
     this.#assertReplyActive(target);
     const media = this.#requireMedia();
 
@@ -704,6 +732,7 @@ export class WechatClawWorld implements World {
       mediaType: channel === 'image'
         ? UploadMediaType.IMAGE
         : channel === 'video' ? UploadMediaType.VIDEO : UploadMediaType.FILE,
+      signal: activeSignal,
     });
     const message = channel === 'image'
       ? imageMessage({ to, uploaded, contextToken })
@@ -711,11 +740,11 @@ export class WechatClawWorld implements World {
         ? videoMessage({ to, uploaded, contextToken })
         : fileMessage({ to, fileName: basename(filePath), uploaded, contextToken });
     for (const [i, chunk] of chunks.entries()) {
-      await this.#sendReply(target, textMessage({ to, text: chunk, contextToken }), i, total);
+      await this.#sendReply(target, textMessage({ to, text: chunk, contextToken }), i, total, [], signal);
     }
     const response = await this.#sendReply(target, message, chunks.length, total, [{
       path: filePath, mime, bytes: bytes.length, kind: echoedMediaKind(message), label: basename(filePath), mtimeMs: info.mtimeMs,
-    }]);
+    }], signal);
 
     this.#host?.log?.info?.('微信已发送媒体', {
       to: shortId(to),
@@ -740,6 +769,39 @@ export class WechatClawWorld implements World {
     const roots = [this.#workspaceDir, this.#inboxDir];
     for (const dir of parseDirList(this.#cfg.sendExtraDirs, this.#botDir)) roots.push(dir);
     return [...new Set(roots.filter(Boolean))];
+  }
+
+  /** 语音发送工具仅认工作区与收件目录，不跟随 `sendExtraDirs` 扩张。 */
+  #voiceSendRoots(): string[] {
+    return [...new Set([this.#workspaceDir, this.#inboxDir].filter(Boolean))];
+  }
+
+  /**
+   * 无论 `sendExtraDirs` 如何配置，都无条件拒绝外发的部署敏感路径：
+   * 本扩展凭据与游标目录、部署 `config.json` / `.env`（及 `.env.*`），
+   * 以及独立于工作区的共享 `dataDir`。
+   */
+  #deniedSendPaths(): string[] {
+    const denied = [
+      this.#store.dir,
+      join(this.#botDir, 'config.json'),
+      join(this.#botDir, '.env'),
+    ];
+    const cleanData = canonicalPath(this.#dataDir);
+    const cleanWorkspace = canonicalPath(this.#workspaceDir);
+    const cleanInbox = canonicalPath(this.#inboxDir);
+    if (!isInsideRoot(cleanData, cleanWorkspace) && !isInsideRoot(cleanData, cleanInbox)) {
+      denied.push(this.#dataDir);
+    }
+    return denied;
+  }
+
+  #checkAllowedPath(rawPath: string, roots: readonly string[]): SendableCheck {
+    const checked = checkSendable(rawPath, roots, this.#deniedSendPaths());
+    if (checked.ok && isDeploymentProtectedFile(checked.path, this.#botDir)) {
+      return { ok: false, reason: 'outside', path: checked.path };
+    }
+    return checked;
   }
 
   #toolStatus(args: Record<string, unknown>): string {
@@ -780,6 +842,7 @@ export class WechatClawWorld implements World {
       workspace: this.#workspaceDir,
       inbox: this.#inboxDir,
       sendRoots: this.#sendRoots(),
+      voiceSendRoots: this.#voiceSendRoots(),
     }, null, 2);
   }
 
@@ -813,6 +876,36 @@ export class WechatClawWorld implements World {
     return JSON.stringify({ count: events.length, events }, null, 2);
   }
 
+  #localizeLoginError(login: BindingState | null, dict?: WechatLocaleDict): string {
+    if (!login?.error) return '';
+    if (!dict) return login.error;
+    const detail = login.errorDetail || login.error;
+    switch (login.errorCode) {
+      case 'verify_rejected': return dict['server.binding.verifyRejected'];
+      case 'qr_failed': return formatMessage(dict['server.binding.qrFailed'], { detail });
+      case 'qr_refresh_failed': return formatMessage(dict['server.binding.qrRefreshFailed'], { detail });
+      case 'poll_retry': return formatMessage(dict['server.binding.pollRetry'], { detail });
+      case 'poll_timeout': return formatMessage(dict['server.binding.pollTimeout'], { detail });
+      case 'poll_failed': return formatMessage(dict['server.binding.pollFailed'], { detail });
+      case 'expired':
+      case 'verify_blocked': return dict['server.binding.expiredOrBlocked'];
+      case 'already_bound': return dict['server.binding.alreadyBound'];
+      case 'confirmed_incomplete': return dict['server.binding.incomplete'];
+      default: return login.error;
+    }
+  }
+
+  #localizeLastError(dict?: WechatLocaleDict): string {
+    if (!this.#lastError) return '';
+    if (!dict) return this.#lastError;
+    switch (this.#lastErrorCode) {
+      case 'stalled': return dict['server.conn.stalled'];
+      case 'session_expired': return dict['server.conn.sessionExpired'];
+      case 'disconnected': return dict['server.conn.disconnected'];
+      default: return this.#lastError;
+    }
+  }
+
   /** 面板与状态灯共用的只读快照。 */
   #publicState(language?: Language) {
     const auth = this.#auth;
@@ -824,7 +917,11 @@ export class WechatClawWorld implements World {
       : bound
         ? (connected ? 'connected' : 'connecting')
         : (login?.error || this.#lastError ? 'error' : 'unbound');
-    const localeOverlay = language ? this.#i18n.clientOverlay(language, 'panel.') : undefined;
+    const safeLang = language ? normalizeLang(language) : undefined;
+    const dict = safeLang ? this.#i18n.resolve(safeLang) : undefined;
+    const localeOverlay = safeLang ? this.#i18n.clientOverlay(safeLang, 'panel.') : undefined;
+    const localizedLoginError = this.#localizeLoginError(login, dict);
+    const localizedLastError = localizedLoginError || this.#localizeLastError(dict);
     return {
       bound,
       connected,
@@ -843,14 +940,14 @@ export class WechatClawWorld implements World {
       lastMessageLocal: this.#lastMessageAt
         ? `${this.#localStamp(Date.parse(this.#lastMessageAt))}`
         : '',
-      lastError: login?.error || this.#lastError,
+      lastError: localizedLastError,
       contextTokens: this.#contextCount,
       maxRepliesPerContext: MAX_REPLIES_PER_CONTEXT,
       startedAt: this.#startedAt,
       qrDataUrl: login?.qrDataUrl ?? '',
       qrUrl: login?.qrUrl ?? '',
       loginStatus: login?.status ?? '',
-      loginError: login?.error ?? '',
+      loginError: localizedLoginError,
       loginErrorCode: login?.errorCode ?? '',
       verifyRequired: login?.status.includes(VERIFY_REQUIRED) === true,
       ...(localeOverlay ? { localeOverlay } : {}),
@@ -891,7 +988,7 @@ export class WechatClawWorld implements World {
 
     const rawPath = String(args.path ?? '').trim();
     if (!isAbsolute(rawPath)) throw new Error('path 必须是工作区或微信收件目录内的绝对路径。');
-    const checked = checkSendable(rawPath, [this.#workspaceDir, this.#inboxDir]);
+    const checked = this.#checkAllowedPath(rawPath, this.#voiceSendRoots());
     if (!checked.ok) {
       throw new Error(checked.reason === 'missing' ? '找不到音频文件。' : '音频文件不在工作区或微信收件目录内。');
     }
@@ -903,42 +1000,54 @@ export class WechatClawWorld implements World {
     const info = await stat(path);
     if (!info.isFile()) throw new Error('音频路径须指向文件。');
     if (info.size > this.#mediaByteLimit()) throw new Error('音频文件超过单条媒体大小上限。');
-    const input = await readFile(path, { signal });
+    const activeSignal = this.#activeSignal(signal);
+    const input = await readFile(path, activeSignal ? { signal: activeSignal } : undefined);
     return this.#sendVoice(input, basename(path, extname(path)) + '.mp3', target, signal);
   }
 
   async #sendVoice(input: Buffer, fileName: string, target: ReplyTarget, signal?: AbortSignal): Promise<string> {
-    signal?.throwIfAborted();
+    const activeSignal = this.#activeSignal(signal);
+    activeSignal?.throwIfAborted();
     this.#assertReplyActive(target);
     const maxBytes = this.#mediaByteLimit();
     const { to, context: { token: contextToken } } = target;
     let filePrefix = '已发送';
     if (this.#cfg.nativeVoiceEnabled === true) {
       try {
-        const { bytes, durationMs } = await audioToSilk(input, maxBytes, signal);
-        signal?.throwIfAborted();
+        const { bytes, durationMs } = await audioToSilk(input, maxBytes, activeSignal);
+        activeSignal?.throwIfAborted();
         this.#assertReplyActive(target);
-        const uploaded = await this.#requireMedia().upload({ bytes, toUserId: to, mediaType: UploadMediaType.VOICE });
-        signal?.throwIfAborted();
+        const uploaded = await this.#requireMedia().upload({
+          bytes,
+          toUserId: to,
+          mediaType: UploadMediaType.VOICE,
+          signal: activeSignal,
+        });
+        activeSignal?.throwIfAborted();
         await this.#sendReply(target, voiceMessage({
           to, contextToken, uploaded, sampleRate: SILK_SAMPLE_RATE, durationMs,
-        }), 0, 1);
+        }), 0, 1, [], signal);
         return `微信接口已接收发给 ${shortId(to)} 的原生语音（${durationMs / 1000} 秒）。`;
       } catch (error) {
         if (error instanceof ReplySendError && !canFallbackAfterSend(error)) throw error;
-        signal?.throwIfAborted();
+        activeSignal?.throwIfAborted();
         this.#assertReplyActive(target);
         this.#host?.log?.warn?.('微信语音改用 MP3 文件发送');
         filePrefix = '原生语音失败，已改发';
       }
     }
 
-    const bytes = await audioToMp3(input, maxBytes, signal);
-    signal?.throwIfAborted();
+    const bytes = await audioToMp3(input, maxBytes, activeSignal);
+    activeSignal?.throwIfAborted();
     this.#assertReplyActive(target);
-    const uploaded = await this.#requireMedia().upload({ bytes, toUserId: to, mediaType: UploadMediaType.FILE });
-    signal?.throwIfAborted();
-    await this.#sendReply(target, fileMessage({ to, fileName, uploaded, contextToken }), 0, 1);
+    const uploaded = await this.#requireMedia().upload({
+      bytes,
+      toUserId: to,
+      mediaType: UploadMediaType.FILE,
+      signal: activeSignal,
+    });
+    activeSignal?.throwIfAborted();
+    await this.#sendReply(target, fileMessage({ to, fileName, uploaded, contextToken }), 0, 1, [], signal);
     return `${filePrefix} MP3 音频文件「${fileName}」到微信（${shortId(to)}）。`;
   }
 
@@ -964,7 +1073,7 @@ export class WechatClawWorld implements World {
       }
       for (const [index, chunk] of chunks.entries()) {
         signal?.throwIfAborted();
-        await this.#sendReply(target, textMessage({ to: target.to, contextToken: target.context.token, text: chunk }), index, chunks.length);
+        await this.#sendReply(target, textMessage({ to: target.to, contextToken: target.context.token, text: chunk }), index, chunks.length, [], signal);
       }
       this.#host?.log?.warn?.('微信音频失败后已补发文字', { parts: chunks.length, truncated });
       const detail = truncated ? '（剩余额度有限，已截短）' : '';
@@ -1033,53 +1142,79 @@ export class WechatClawWorld implements World {
   }
 
   #invokePanel(panel: string, method: string, args: unknown[], language: Language = 'zh'): unknown {
-    if (panel !== 'binding') throw new Error(`未知面板：${panel}`);
+    const safeLang = normalizeLang(language);
+    const dict = this.#i18n.resolve(safeLang);
+    if (panel !== 'binding') throw new Error(formatMessage(dict['server.panel.unknown'], { panel }));
     switch (method) {
-      case 'state': return this.#publicState(language);
-      case 'start': return this.#startBinding(args[0] === true);
-      case 'verify': return this.#submitVerify(args[0]);
-      case 'cancel': return this.#cancelBinding();
-      case 'reconnect': return this.#reconnect();
-      case 'unbind': return this.#unbind();
-      case 'ffmpeg-state': return this.#ffmpegState();
+      case 'state': return this.#publicState(safeLang);
+      case 'start': return this.#startBinding(args[0] === true, safeLang);
+      case 'verify': return this.#submitVerify(args[0], safeLang);
+      case 'cancel': return this.#cancelBinding(safeLang);
+      case 'reconnect': return this.#reconnect(safeLang);
+      case 'unbind': return this.#unbind(safeLang);
+      case 'ffmpeg-state': return this.#ffmpegState(dict);
       case 'ffmpeg-install': return this.#startFfmpegInstall();
       case 'ffmpeg-cancel': return this.#cancelFfmpegInstall();
-      case 'ffmpeg-remove': return this.#removeFfmpeg();
+      case 'ffmpeg-remove': return this.#removeFfmpeg(dict);
       case 'tts-state': return this.#ttsState();
       case 'tts-discover': return this.#discoverTts(args[0]);
       case 'tts-key-state': {
-        const { protocol, baseUrl } = ttsPanelService(args[0], args[1]);
+        const { protocol, baseUrl } = ttsPanelService(args[0], args[1], undefined, dict);
         return { keyConfigured: Boolean(this.#ttsApiKey(protocol, baseUrl)) };
       }
       case 'tts-list-models': {
-        const { protocol, baseUrl } = ttsPanelService(args[1], args[0]);
+        const { protocol, baseUrl } = ttsPanelService(args[1], args[0], undefined, dict);
         const key = this.#ttsApiKey(protocol, baseUrl);
-        return protocol === 'gpt-sovits' ? listLocalTtsModels(baseUrl, key) : listTtsModels(baseUrl, key);
+        return protocol === 'gpt-sovits' ? listLocalTtsModels(baseUrl, key, dict) : listTtsModels(baseUrl, key, dict);
       }
       case 'tts-list-voices': {
-        const { protocol, baseUrl } = ttsPanelService(args[2], args[0]);
-        return protocol === 'gpt-sovits' ? localTtsVoices() : listTtsVoices(baseUrl, args[1], this.#ttsApiKey(protocol, baseUrl));
+        const { protocol, baseUrl } = ttsPanelService(args[2], args[0], undefined, dict);
+        return protocol === 'gpt-sovits' ? localTtsVoices(dict) : listTtsVoices(baseUrl, args[1], this.#ttsApiKey(protocol, baseUrl), dict);
       }
       case 'tts-save-settings': {
-        const settings = validateTtsSettings(args[0]);
-        if (!this.#persistTtsSettings) throw new Error('当前宿主未提供配置存储。');
+        const settings = validateTtsSettings(args[0], dict);
+        if (!this.#persistTtsSettings) throw new Error(dict['server.tts.noConfigStore']);
         this.#persistTtsSettings(settings);
         return this.#ttsState();
       }
       case 'tts-save-key': {
         const key = typeof args[0] === 'string' ? args[0].trim() : '';
-        if (!key || /\s/.test(key)) throw new Error('请输入有效的 TTS API Key。');
-        if (!this.#storeTtsApiKey) throw new Error('当前宿主未提供凭据存储。');
-        const { protocol, baseUrl } = ttsPanelService(args[1], args[2], this.#cfg);
-        this.#storeTtsApiKey(ttsSecretName(protocol, baseUrl), key);
+        if (!key || /\s/.test(key)) throw new Error(dict['server.tts.invalidApiKey']);
+        if (!this.#storeTtsApiKey) throw new Error(dict['server.tts.noSecretStore']);
+        const { protocol, baseUrl } = ttsPanelService(args[1], args[2], this.#cfg, dict);
+        this.#storeTtsApiKey(ttsSecretName(protocol, baseUrl, dict), key);
         return { keyConfigured: true };
       }
-      default: throw new Error(`未知方法：${panel}.${method}`);
+      default: throw new Error(formatMessage(dict['server.panel.unknownMethod'], { panel, method }));
     }
   }
 
+  #localizeFfmpegDetail(detail: string, dict: WechatLocaleDict): string {
+    switch (detail) {
+      case '视频抽帧已关闭': return dict['server.ffmpeg.detailOff'];
+      case '系统 PATH 里没有可用的 ffmpeg': return dict['server.ffmpeg.detailNoPath'];
+      case '已下载的 ffmpeg 无法运行，请在面板重新下载': return dict['server.ffmpeg.detailBrokenLocal'];
+      case 'PATH 里没有 ffmpeg，也没有下载过': return dict['server.ffmpeg.detailNone'];
+      default: return detail;
+    }
+  }
+
+  #localizeFfmpegProgress(
+    progress: (InstallProgress & { startedAt: number }) | null,
+    dict: WechatLocaleDict,
+  ): (InstallProgress & { startedAt: number }) | null {
+    if (!progress) return null;
+    let detail = progress.detail;
+    if (detail === '准备下载') detail = dict['server.ffmpeg.progressPreparing'];
+    else if (detail === '正在下载 ffmpeg') detail = dict['server.ffmpeg.progressDownloading'];
+    else if (detail === '正在校验 ffmpeg') detail = dict['server.ffmpeg.progressVerifying'];
+    else if (detail === '已安装并校验通过') detail = dict['server.ffmpeg.progressDone'];
+    else if (detail === '下载已取消') detail = dict['server.ffmpeg.progressCancelled'];
+    return { ...progress, detail };
+  }
+
   /** 「ffmpeg」面板的状态：装没装、能不能用、正在装到哪一步。 */
-  async #ffmpegState(): Promise<Record<string, unknown>> {
+  async #ffmpegState(dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh')): Promise<Record<string, unknown>> {
     const binDir = this.#binDir();
     const [size, installed] = await Promise.all([
       installedSize(binDir).catch(() => 0),
@@ -1091,13 +1226,13 @@ export class WechatClawWorld implements World {
       source: this.#cfg.ffmpegSource,
       ready: Boolean(effective?.path),
       origin: effective?.origin ?? 'none',
-      detail: effective?.detail ?? '',
+      detail: this.#localizeFfmpegDetail(effective?.detail ?? '', dict),
       version: effective?.version ?? '',
       /** 面板自己装的那份占多少字节；0 表示没装。 */
       installedBytes: size,
       installed: size > 0,
       installing: this.#ffmpegInstall?.phase === 'downloading' || this.#ffmpegInstall?.phase === 'verifying',
-      progress: this.#ffmpegInstall,
+      progress: this.#localizeFfmpegProgress(this.#ffmpegInstall, dict),
       /** 抽帧开关与参数，面板据此说明「装了也不抽」。 */
       framesWanted: this.#wantedVideoFrames(),
     };
@@ -1113,7 +1248,8 @@ export class WechatClawWorld implements World {
     this.#ffmpegInstall = { phase: 'downloading', detail: '准备下载', received: 0, total: 0, percent: null, startedAt: Date.now() };
     const { route, fetchImpl } = this.#createDownloadRoute();
 
-    void (async () => {
+    let task: Promise<void> | null = null;
+    task = (async () => {
       try {
         const result = await installFfmpeg({
           binDir: this.#binDir(),
@@ -1140,9 +1276,11 @@ export class WechatClawWorld implements World {
         };
       } finally {
         if (this.#ffmpegInstallAbort === controller) this.#ffmpegInstallAbort = null;
+        if (this.#ffmpegInstallTask === task) this.#ffmpegInstallTask = null;
         await closeNetworkRoute(route);
       }
     })();
+    this.#ffmpegInstallTask = task;
 
     return { started: true, detail: '开始下载' };
   }
@@ -1156,22 +1294,32 @@ export class WechatClawWorld implements World {
   }
 
   /** 删掉面板装的那份。删完重新解析，可能回落到 PATH 里的。 */
-  async #removeFfmpeg(): Promise<Record<string, unknown>> {
+  async #removeFfmpeg(dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh')): Promise<Record<string, unknown>> {
     if (this.#ffmpegInstall && (this.#ffmpegInstall.phase === 'downloading' || this.#ffmpegInstall.phase === 'verifying')) {
-      throw new Error('正在下载，先取消再删。');
+      throw new Error(dict['server.ffmpeg.downloadingBusy']);
     }
-    const removed = await removeFfmpeg(this.#binDir());
+    let removed: boolean;
+    try {
+      removed = await removeFfmpeg(this.#binDir());
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'FFMPEG_BUSY') {
+        throw new Error(dict['storage.ffmpeg.busy']);
+      }
+      throw err;
+    }
     this.#ffmpegInstall = null;
     await this.#resolveFfmpeg();
     return { removed, detail: removed ? '已删除' : '本来就没装' };
   }
 
-  async #reconnect(): Promise<unknown> {
-    if (!this.#auth?.token) throw new Error('还没绑定微信，先扫码。');
+  async #reconnect(language: Language = 'zh'): Promise<unknown> {
+    const dict = this.#i18n.resolve(normalizeLang(language));
+    if (!this.#auth?.token) throw new Error(dict['server.binding.notBound']);
     this.#lastError = '';
+    this.#lastErrorCode = '';
     await this.#restartDriver();
     this.#host?.log?.info?.('微信手动重连');
-    return this.#publicState();
+    return this.#publicState(language);
   }
 
   /**
@@ -1180,7 +1328,7 @@ export class WechatClawWorld implements World {
    * 只清本机。微信侧的绑定关系在手机微信里，这里碰不到，所以面板文案要说清楚：
    * 解绑后本机不再收消息，但微信里的那个 ClawBot 对话还在。
    */
-  async #unbind(): Promise<unknown> {
+  async #unbind(language: Language = 'zh'): Promise<unknown> {
     const hadToken = Boolean(this.#auth?.token);
 
     // 停掉轮询，避免解绑后还有请求带着旧令牌出去。
@@ -1217,6 +1365,7 @@ export class WechatClawWorld implements World {
     this.#lastInboundTiming = null;
     this.#lastInboundAttachments = [];
     this.#lastError = '';
+    this.#lastErrorCode = '';
 
     await this.#store.clearSession().catch((err) => {
       this.#host?.log?.warn?.('清凭据失败', { error: errorText(err) });
@@ -1228,19 +1377,21 @@ export class WechatClawWorld implements World {
       type: EVENT_LINK,
       ts: nowIso(this.#timezone),
       source: ID,
+      senderKey: ID,
       origin: 'internal',
       text: hadToken ? '微信已解绑，本机不再收发消息。' : '微信本地状态已清空（原本未绑定）。',
       meta: { kind: 'link/unbound' },
     });
 
-    return this.#publicState();
+    return this.#publicState(language);
   }
 
-  async #startBinding(forceRefresh = false): Promise<unknown> {
-    if (this.#auth?.token) return this.#publicState();
-    if (!this.#started) throw new Error('World 还没启动，先在「World 扩展」里启用它。');
+  async #startBinding(forceRefresh = false, language: Language = 'zh'): Promise<unknown> {
+    const dict = this.#i18n.resolve(normalizeLang(language));
+    if (this.#auth?.token) return this.#publicState(language);
+    if (!this.#started) throw new Error(dict['server.world.notStarted']);
     if (this.#login?.active) {
-      if (!forceRefresh) return this.#publicState();
+      if (!forceRefresh) return this.#publicState(language);
       this.#login.active = false;
       this.#loginAbort?.abort();
       this.#loginWake?.();
@@ -1256,6 +1407,7 @@ export class WechatClawWorld implements World {
       verifyCode: '',
       error: '',
       errorCode: '',
+      errorDetail: '',
       refreshCount: 0,
       baseUrl: this.#apiBaseUrl,
     };
@@ -1264,10 +1416,11 @@ export class WechatClawWorld implements World {
     this.#loginAbort = abort;
     this.#loginLoop = this.#runBinding(login, abort).catch((err) => {
       if (!login.active || this.#login !== login) return;
-      this.#failBinding('poll_failed', `扫码轮询失败：${errorText(err)}`);
-      this.#host?.log?.warn?.('微信扫码轮询失败', { error: errorText(err) });
+      const detail = errorText(err);
+      this.#failBinding('poll_failed', `扫码轮询失败：${detail}`, detail);
+      this.#host?.log?.warn?.('微信扫码轮询失败', { error: detail });
     });
-    return this.#publicState();
+    return this.#publicState(language);
   }
 
   async #runBinding(login: BindingState, abort: AbortController): Promise<void> {
@@ -1275,7 +1428,8 @@ export class WechatClawWorld implements World {
       await this.#newQr(login, abort);
     } catch (err) {
       if (!login.active || this.#login !== login) return;
-      this.#failBinding('qr_failed', `生成二维码失败：${errorText(err)}`);
+      const detail = errorText(err);
+      this.#failBinding('qr_failed', `生成二维码失败：${detail}`, detail);
       return;
     }
     if (!login.active || this.#login !== login) return;
@@ -1298,6 +1452,7 @@ export class WechatClawWorld implements World {
     login.status = 'wait';
     login.error = '';
     login.errorCode = '';
+    login.errorDetail = '';
     login.verifyCode = '';
     login.startedAt = Date.now();
   }
@@ -1337,12 +1492,15 @@ export class WechatClawWorld implements World {
         });
         login.error = '';
         login.errorCode = '';
+        login.errorDetail = '';
       } catch (err) {
         if (!login.active || this.#login !== login) return;
-        login.error = `扫码状态暂时连不上：${errorText(err)}`;
+        const detail = errorText(err);
+        login.error = `扫码状态暂时连不上：${detail}`;
         login.errorCode = 'poll_retry';
+        login.errorDetail = detail;
         if (Date.now() - login.startedAt > 5 * 60_000) {
-          this.#failBinding('poll_failed', `扫码等待超时：${errorText(err)}`);
+          this.#failBinding('poll_timeout', `扫码等待超时：${detail}`, detail);
           return;
         }
         await this.#sleepLogin(1_500, abort);
@@ -1353,7 +1511,11 @@ export class WechatClawWorld implements World {
       const status = String(response?.status ?? 'wait');
       login.status = status;
       if (status.includes(VERIFY_REQUIRED)) {
-        if (login.verifyCode) login.error = '验证码未通过，请重新输入手机微信上的数字。';
+        if (login.verifyCode) {
+          login.error = '验证码未通过，请重新输入手机微信上的数字。';
+          login.errorCode = 'verify_rejected';
+          login.errorDetail = '';
+        }
         login.verifyCode = '';
         continue;
       }
@@ -1380,7 +1542,8 @@ export class WechatClawWorld implements World {
             await this.#newQr(login, abort);
           } catch (err) {
             if (!login.active || this.#login !== login) return;
-            this.#failBinding('qr_failed', `刷新二维码失败：${errorText(err)}`);
+            const detail = errorText(err);
+            this.#failBinding('qr_refresh_failed', `刷新二维码失败：${detail}`, detail);
             return;
           }
           break;
@@ -1406,16 +1569,18 @@ export class WechatClawWorld implements World {
     }
   }
 
-  #failBinding(code: string, message: string): void {
+  #failBinding(code: string, message: string, detail = ''): void {
     const login = this.#login;
     if (!login) return;
     login.active = false;
     login.status = 'error';
     login.errorCode = code;
     login.error = message;
+    login.errorDetail = detail;
     login.qrDataUrl = '';
     login.qrUrl = '';
     this.#lastError = message;
+    this.#lastErrorCode = '';
     this.#loginAbort?.abort();
     this.#loginWake?.();
   }
@@ -1442,12 +1607,14 @@ export class WechatClawWorld implements World {
 
     this.#auth = auth;
     this.#lastError = '';
+    this.#lastErrorCode = '';
     this.#contextCount = 0;
     if (this.#login) {
       this.#login.active = false;
       this.#login.status = 'connected';
       this.#login.error = '';
       this.#login.errorCode = '';
+      this.#login.errorDetail = '';
       this.#login.qrDataUrl = '';
       this.#login.qrUrl = '';
       this.#login.verifyCode = '';
@@ -1459,41 +1626,48 @@ export class WechatClawWorld implements World {
       type: EVENT_LINK,
       ts: nowIso(this.#timezone),
       source: ID,
+      senderKey: ID,
       origin: 'internal',
       text: `微信已绑定（${shortId(userId || accountId)}）。`,
       meta: { kind: 'link/bound', accountId },
     });
   }
 
-  #submitVerify(code: unknown): unknown {
-    if (!this.#login?.active || !this.#login.status.includes(VERIFY_REQUIRED)) throw new Error('当前扫码没有要求输入验证码。');
+  #submitVerify(code: unknown, language: Language = 'zh'): unknown {
+    const dict = this.#i18n.resolve(normalizeLang(language));
+    if (!this.#login?.active || !this.#login.status.includes(VERIFY_REQUIRED)) {
+      throw new Error(dict['server.binding.verifyNotRequested']);
+    }
     const value = String(code ?? '').trim();
-    if (!/^\d{1,8}$/.test(value)) throw new Error('请填手机微信上显示的数字验证码。');
+    if (!/^\d{1,8}$/.test(value)) throw new Error(dict['server.binding.verifyDigits']);
     this.#login.verifyCode = value;
     this.#loginWake?.();
-    return this.#publicState();
+    return this.#publicState(language);
   }
 
-  #cancelBinding(): unknown {
+  #cancelBinding(language: Language = 'zh'): unknown {
     const login = this.#login;
     if (login?.active) {
       login.active = false;
       login.status = 'unbound';
       login.error = '';
       login.errorCode = '';
+      login.errorDetail = '';
       login.qrDataUrl = '';
       login.qrUrl = '';
       this.#loginAbort?.abort();
       this.#loginWake?.();
     }
-    return this.#publicState();
+    return this.#publicState(language);
   }
 
   // ---- WebUI ----
 
   #storageParts(language: Language): StoragePart[] {
-    const dict = this.#i18n.resolve(normalizeLang(language));
+    const safeLang = normalizeLang(language);
+    const dict = this.#i18n.resolve(safeLang);
     const derivedPath = derivedDir(this.#inboxDir);
+    const inboxPath = this.#inboxDir;
     const quoteIndexFile = join(this.#store.dir, 'quote-index.json');
     const binDir = this.#binDir();
     const credFiles = ['auth.json', 'sync.json', 'context-tokens.json', 'status.json'].map(name => join(this.#store.dir, name));
@@ -1510,10 +1684,30 @@ export class WechatClawWorld implements World {
           return files > 0 ? formatMessage(dict['storage.derived.stat'], { files, size: formatStorageBytes(bytes) }) : dict['storage.derived.empty'];
         },
         clear: async () => {
+          await this.#inboundDispatch;
           const { files } = measurePathSync(derivedPath);
           if (files === 0 && !existsSync(derivedPath)) return dict['storage.derived.alreadyEmpty'];
           await rm(derivedPath, { recursive: true, force: true });
           return files > 0 ? formatMessage(dict['storage.derived.cleared'], { files }) : dict['storage.derived.alreadyEmpty'];
+        },
+      },
+      {
+        key: 'inbox-media',
+        label: dict['storage.inbox.label'],
+        kind: 'disk',
+        location: inboxPath,
+        danger: true,
+        note: dict['storage.inbox.note'],
+        stat: () => {
+          const { files, bytes } = measureInboxOriginalsSync(inboxPath);
+          return files > 0 ? formatMessage(dict['storage.inbox.stat'], { files, size: formatStorageBytes(bytes) }) : dict['storage.inbox.empty'];
+        },
+        clear: async () => {
+          await this.#inboundDispatch;
+          const { files } = measureInboxOriginalsSync(inboxPath);
+          if (files === 0) return dict['storage.inbox.alreadyEmpty'];
+          await clearInboxOriginals(inboxPath);
+          return formatMessage(dict['storage.inbox.cleared'], { files });
         },
       },
       {
@@ -1542,7 +1736,7 @@ export class WechatClawWorld implements World {
           return files > 0 ? formatMessage(dict['storage.ffmpeg.stat'], { size: formatStorageBytes(bytes) }) : dict['storage.ffmpeg.empty'];
         },
         clear: async () => {
-          const res = await this.#removeFfmpeg();
+          const res = await this.#removeFfmpeg(dict);
           return res.removed ? dict['storage.ffmpeg.cleared'] : dict['storage.ffmpeg.alreadyEmpty'];
         },
       },
@@ -1568,7 +1762,7 @@ export class WechatClawWorld implements World {
         clear: async () => {
           const existed = credFiles.some((f) => existsSync(f)) || Boolean(this.#auth?.token);
           if (!existed) return dict['storage.credentials.alreadyEmpty'];
-          await this.#unbind();
+          await this.#unbind(safeLang);
           return dict['storage.credentials.cleared'];
         },
       },
@@ -1579,7 +1773,7 @@ export class WechatClawWorld implements World {
     const safeLang = normalizeLang(language);
     const dict = this.#i18n.resolve(safeLang);
     const t = wechatClawText(safeLang, this.#i18n);
-    const state = this.#publicState();
+    const state = this.#publicState(safeLang);
     const who = shortId(state.userId || state.accountId);
     const stateText = state.status === 'connected'
       ? t.statusConnected
@@ -1640,6 +1834,7 @@ export class WechatClawWorld implements World {
     if (this.#started) return;
     this.#host = host;
     this.#startedAt = nowIso(this.#timezone);
+    this.#lifecycleAbort = new AbortController();
 
     host.log.info(`微信收件目录：${this.#inboxDir}（工作区 ${this.#workspaceDir}）`);
     // Coo 的工作区是 Git 仓库，每次写文件都 `git add -A`；收到的视频不该进版本历史。
@@ -1821,6 +2016,7 @@ export class WechatClawWorld implements World {
     if (driver !== this.#driver || !this.#started) return;
     this.#host?.log?.warn?.('微信长轮询长时间没有响应，重建连接');
     this.#lastError = '长轮询长时间没有响应，已重建连接';
+    this.#lastErrorCode = 'stalled';
     void (async () => {
       if (!this.#started || driver !== this.#driver) return;
       try {
@@ -1842,6 +2038,7 @@ export class WechatClawWorld implements World {
     if (driver !== this.#driver) return;
     if (status.connected) {
       this.#lastError = '';
+      this.#lastErrorCode = '';
       return;
     }
     if (status.expired) {
@@ -1849,12 +2046,14 @@ export class WechatClawWorld implements World {
       return;
     }
     this.#lastError = status.error || '连接断开';
+    this.#lastErrorCode = status.error ? '' : 'disconnected';
   }
 
   /** 会话过期：清掉凭据，让操作者重新扫码。 */
   async #handleExpired(driver: ILinkDriver): Promise<void> {
     if (driver !== this.#driver) return;
     this.#lastError = '微信会话已过期，请重新扫码绑定。';
+    this.#lastErrorCode = 'session_expired';
     this.#driver = null;
     this.#discardPictures();
     this.#wechatRunSources.clear();
@@ -1869,6 +2068,7 @@ export class WechatClawWorld implements World {
       type: EVENT_LINK,
       ts: nowIso(this.#timezone),
       source: ID,
+      senderKey: ID,
       origin: 'internal',
       text: '微信会话已过期，需要重新扫码。',
       meta: { kind: 'link/expired' },
@@ -1957,7 +2157,7 @@ export class WechatClawWorld implements World {
     try {
       let saved: Awaited<ReturnType<QuoteIndex['find']>>;
       for (const id of ids) {
-        saved = await this.#quotes.find(auth.accountId, peer, id, this.#sendRoots());
+        saved = await this.#quotes.find(auth.accountId, peer, id, this.#sendRoots(), this.#deniedSendPaths());
         if (saved) break;
       }
       if (saved) {
@@ -2221,6 +2421,7 @@ export class WechatClawWorld implements World {
       downloadVoice: this.#cfg.receiveVoices !== false,
       downloadVideo: this.#cfg.receiveVideos === true,
       maxBytes,
+      signal: this.#lifecycleAbort?.signal,
       onUnexpected: (reason, shape) => this.#logInboundShape(reason, shape),
     };
     const parts: Awaited<ReturnType<typeof renderInbound>>[] = [];
@@ -2565,8 +2766,12 @@ export class WechatClawWorld implements World {
     this.onTurnEnded();
     // 打断段间等待与后台任务，否则关机要干等到间隔或下载结束。
     this.#sleepWake?.();
+    this.#lifecycleAbort?.abort();
+    this.#lifecycleAbort = null;
     this.#ffmpegInstallAbort?.abort();
     this.#ffmpegInstallAbort = null;
+    const ffmpegTask = this.#ffmpegInstallTask;
+    this.#ffmpegInstallTask = null;
     this.#ttsDiscoveryAbort?.abort();
     this.#ttsDiscoveryAbort = null;
     const login = this.#login;
@@ -2576,6 +2781,7 @@ export class WechatClawWorld implements World {
     const loginLoop = this.#loginLoop;
     this.#loginLoop = null;
     if (loginLoop) await loginLoop.catch(() => {});
+    if (ffmpegTask) await ffmpegTask.catch(() => {});
 
     await this.#typingQueue;
     this.#typingTicket = null;
@@ -2590,6 +2796,7 @@ export class WechatClawWorld implements World {
     const driver = this.#driver;
     if (driver) await driver.stop();
     await this.#releasePictures();
+    await this.#outbound.catch(() => {});
     this.#driver = null;
     this.#runState = undefined;
 
@@ -2600,6 +2807,34 @@ export class WechatClawWorld implements World {
     this.#api = null;
     this.#media = null;
     this.#host = null;
+  }
+}
+
+/** 同步统计收件目录中的原始收件（排除 .derived 派生缓存目录，避免与 derived-cache 重复计数）。 */
+function measureInboxOriginalsSync(inboxDir: string): { files: number; bytes: number } {
+  try {
+    if (!existsSync(inboxDir)) return { files: 0, bytes: 0 };
+    const st = statSync(inboxDir);
+    if (!st.isDirectory()) return { files: 0, bytes: 0 };
+    let files = 0;
+    let bytes = 0;
+    for (const ent of readdirSync(inboxDir, { withFileTypes: true })) {
+      if (ent.name === DERIVED_DIR_NAME) continue;
+      const sub = measurePathSync(join(inboxDir, ent.name));
+      files += sub.files;
+      bytes += sub.bytes;
+    }
+    return { files, bytes };
+  } catch {
+    return { files: 0, bytes: 0 };
+  }
+}
+
+async function clearInboxOriginals(inboxDir: string): Promise<void> {
+  if (!existsSync(inboxDir)) return;
+  for (const ent of readdirSync(inboxDir, { withFileTypes: true })) {
+    if (ent.name === DERIVED_DIR_NAME) continue;
+    await rm(join(inboxDir, ent.name), { recursive: true, force: true });
   }
 }
 

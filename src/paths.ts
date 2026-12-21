@@ -130,13 +130,32 @@ export type SendableCheck = { ok: true; path: string } | { ok: false; reason: 'o
  *
  * 通过时返回**规范化后的路径**，调用方应当用它去 `stat`/`readFile`：这样「检查的」和
  * 「读的」是同一个对象，不给检查与读取之间的替换留窗口。
+ * `denied` 中的文件或目录（如部署配置、环境变量密钥与本扩展凭据目录）始终优先拒绝，
+ * 即使 `sendExtraDirs` 误填了包含它们的父目录也不会外泄。
  */
-export function checkSendable(rawPath: string, roots: readonly string[]): SendableCheck {
+export function checkSendable(
+  rawPath: string,
+  roots: readonly string[],
+  denied: readonly string[] = [],
+): SendableCheck {
   const target = canonicalPath(rawPath);
   if (!existsSync(target)) return { ok: false, reason: 'missing', path: target };
+  const canonicalDenied = denied.filter(Boolean).map((item) => canonicalPath(item));
+  if (canonicalDenied.some((blocked) => isInsideRoot(blocked, target))) {
+    return { ok: false, reason: 'outside', path: target };
+  }
   const canonicalRoots = roots.filter(Boolean).map((root) => canonicalPath(root));
   const inside = canonicalRoots.some((root) => isInsideRoot(root, target));
   return inside ? { ok: true, path: target } : { ok: false, reason: 'outside', path: target };
+}
+
+/** 部署根目录下可能存放密钥或全局配置的文件（含 `.env`、`.env.*` 与 `config.json`）。 */
+export function isDeploymentProtectedFile(targetPath: string, botDir: string): boolean {
+  const cleanTarget = canonicalPath(targetPath);
+  const cleanBotDir = canonicalPath(botDir);
+  if (dirname(cleanTarget) !== cleanBotDir) return false;
+  const name = basename(cleanTarget).toLowerCase();
+  return name === 'config.json' || name === '.env' || name.startsWith('.env.');
 }
 
 /** Windows 保留名：`CON`、`NUL`、`COM1`… 不能当文件名。 */

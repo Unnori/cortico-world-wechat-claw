@@ -13,26 +13,26 @@
 .un-wcc-tts-drawer {
   color: var(--ink, #1b1a1e);
 
-  /* Unnori 低饱和点缀色板（仅用于非状态报错的域徽标与微胶带，随明暗联动） */
-  --un-wcc-lavender-fill: #e6e0ff;
-  --un-wcc-lavender-text: #3b2e78;
-  --un-wcc-lavender-dot: #8e84eb;
-  --un-wcc-lavender-border: #dfd7fb;
+  /* Unnori 齐明度点缀色板（对齐 OKLCH 明度校准，仅用于非状态报错的域徽标与微胶带，随明暗联动） */
+  --un-wcc-lavender-fill: #eae6fe;
+  --un-wcc-lavender-text: #382d72;
+  --un-wcc-lavender-dot: #6a5dc0;
+  --un-wcc-lavender-border: #c1b9dc;
 
-  --un-wcc-mint-fill: #d8f5e5;
-  --un-wcc-mint-text: #1c5739;
-  --un-wcc-mint-dot: #4bb87f;
-  --un-wcc-mint-border: #c4ecd5;
+  --un-wcc-mint-fill: #d5f2e2;
+  --un-wcc-mint-text: #05462a;
+  --un-wcc-mint-dot: #0f8351;
+  --un-wcc-mint-border: #a3cab4;
 
-  --un-wcc-sky-fill: #d8f1fa;
-  --un-wcc-sky-text: #1a4966;
-  --un-wcc-sky-dot: #4da8c9;
-  --un-wcc-sky-border: #c5e6f2;
+  --un-wcc-sky-fill: #d6eef7;
+  --un-wcc-sky-text: #0e3f5b;
+  --un-wcc-sky-dot: #107a99;
+  --un-wcc-sky-border: #a5c5d1;
 
-  --un-wcc-slate-fill: #e9e6f0;
-  --un-wcc-slate-text: #3d3750;
-  --un-wcc-slate-dot: #8b83a1;
-  --un-wcc-slate-border: #dcd7e6;
+  --un-wcc-slate-fill: #ebe8f2;
+  --un-wcc-slate-text: #3c364f;
+  --un-wcc-slate-dot: #716986;
+  --un-wcc-slate-border: #c1bccb;
 
   /* 宿主变量派生的双层表面、描边按钮与柔和阴影 */
   --un-wcc-surface-inset: color-mix(in srgb, var(--paper, #f4f5f4) 62%, var(--sheet-2, #f2f3f2));
@@ -43,25 +43,25 @@
 
 :root[data-color-mode="dark"] .un-wcc-root,
 :root[data-color-mode="dark"] .un-wcc-tts-drawer {
-  --un-wcc-lavender-fill: #4f46a8;
-  --un-wcc-lavender-text: #f4f1ff;
-  --un-wcc-lavender-dot: #b3bdfa;
-  --un-wcc-lavender-border: #2c2754;
+  --un-wcc-lavender-fill: #3c3878;
+  --un-wcc-lavender-text: #f1eefc;
+  --un-wcc-lavender-dot: #aeb7f4;
+  --un-wcc-lavender-border: #706ea1;
 
-  --un-wcc-mint-fill: #256b48;
-  --un-wcc-mint-text: #edfff4;
-  --un-wcc-mint-dot: #8de0af;
-  --un-wcc-mint-border: #173828;
+  --un-wcc-mint-fill: #075030;
+  --un-wcc-mint-text: #e4f6eb;
+  --un-wcc-mint-dot: #7ed1a1;
+  --un-wcc-mint-border: #5b7e6b;
 
-  --un-wcc-sky-fill: #276885;
-  --un-wcc-sky-text: #ecfbff;
-  --un-wcc-sky-dot: #7cd8d6;
-  --un-wcc-sky-border: #1b354b;
+  --un-wcc-sky-fill: #034963;
+  --un-wcc-sky-text: #e5f4f8;
+  --un-wcc-sky-dot: #72cecc;
+  --un-wcc-sky-border: #5c7891;
 
-  --un-wcc-slate-fill: #3d3c57;
-  --un-wcc-slate-text: #ebe8f7;
-  --un-wcc-slate-dot: #b0abc7;
-  --un-wcc-slate-border: #222136;
+  --un-wcc-slate-fill: #403f5a;
+  --un-wcc-slate-text: #f1eefd;
+  --un-wcc-slate-dot: #bdb8d4;
+  --un-wcc-slate-border: #72728b;
 
   --un-wcc-shadow: 0 10px 26px -14px rgba(0, 0, 0, 0.56);
 }
@@ -544,7 +544,16 @@
 
 .un-wcc-root input.field:focus {
   border-color: var(--accent, #00a870);
+}
+
+.un-wcc-root input.field:focus:not(:focus-visible) {
   outline: none;
+}
+
+.un-wcc-root input.field:focus-visible,
+.un-wcc-root .btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #00a870) 58%, transparent);
+  outline-offset: 1px;
 }
 
 /* 下方双列工具卡（FFmpeg / TTS） */
@@ -748,7 +757,18 @@
 .un-wcc-tts-drawer input.field:focus,
 .un-wcc-tts-drawer select.field:focus {
   border-color: var(--accent, #00a870);
+}
+
+.un-wcc-tts-drawer input.field:focus:not(:focus-visible),
+.un-wcc-tts-drawer select.field:focus:not(:focus-visible) {
   outline: none;
+}
+
+.un-wcc-tts-drawer input.field:focus-visible,
+.un-wcc-tts-drawer select.field:focus-visible,
+.un-wcc-tts-drawer .btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #00a870) 58%, transparent);
+  outline-offset: 1px;
 }
 
 .un-wcc-tts-discovery-actions {

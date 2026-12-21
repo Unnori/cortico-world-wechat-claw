@@ -319,7 +319,7 @@ export class ILinkApi {
   }
 
   /** 发一条消息。`msg.item_list` 由调用方按类型拼。 */
-  async sendMessage(msg: WeixinMessage): Promise<SendMessageResp> {
+  async sendMessage(msg: WeixinMessage, signal?: AbortSignal): Promise<SendMessageResp> {
     const data = await this.#request<SendMessageResp>({
       baseUrl: this.baseUrl,
       token: this.token,
@@ -327,6 +327,7 @@ export class ILinkApi {
       method: 'POST',
       body: { msg, base_info: this.baseInfo() },
       timeoutMs: API_TIMEOUT_MS,
+      signal,
       authenticated: true,
       fetchImpl: this.#fetchImpl,
       dispatcher: this.#dispatcher,
@@ -341,7 +342,7 @@ export class ILinkApi {
   }
 
   /** 申请媒体上传参数。 */
-  async getUploadUrl(req: GetUploadUrlReq): Promise<GetUploadUrlResp> {
+  async getUploadUrl(req: GetUploadUrlReq, signal?: AbortSignal): Promise<GetUploadUrlResp> {
     return this.#request<GetUploadUrlResp>({
       baseUrl: this.baseUrl,
       token: this.token,
@@ -349,6 +350,7 @@ export class ILinkApi {
       method: 'POST',
       body: { ...req, base_info: this.baseInfo() },
       timeoutMs: API_TIMEOUT_MS,
+      signal,
       authenticated: true,
       fetchImpl: this.#fetchImpl,
       dispatcher: this.#dispatcher,

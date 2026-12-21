@@ -7,7 +7,8 @@
  * 2. package.json 声明的入口、icon、describe、webUiClient/Style 与必带文档均在包内且非空；
  * 3. webUiClient/Style 采用 12 位 SHA-256 哈希命名，且内容哈希与文件名一致；
  * 4. 包内 TS/JS 文件的所有相对 import 目标均完整打包；
- * 5. 包内不混入 .tgz / .log / .env / data/ / screenshots/ 等冗余或私密文件。
+ * 5. 包内不混入 .tgz / .log / .env / data/ / screenshots/ 等冗余或私密文件；
+ * 6. 检查实际图标子集、「樱夜来信」双尺寸配对、各套许可与根目录资产声明。
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -99,13 +100,39 @@ for (const rel of files.keys()) {
 }
 
 const iconSvgDirs = new Set();
-for (const rel of files.keys()) {
-  const m = /^(assets\/icons\/[^/]+)\/[^/]+\.svg$/i.exec(rel);
-  if (m) iconSvgDirs.add(m[1]);
+const noriStems = new Set();
+const bundledNori = new Set();
+const compiledNori = new Set();
+for (const [rel, data] of files) {
+  if (/^assets\/icons\/.+\.svg$/i.test(rel)) {
+    iconSvgDirs.add(path.dirname(rel));
+  }
+  const nori = /^(.*\/(nori-[a-z0-9-]+?))(?:-mini)?\.svg$/.exec(rel);
+  if (nori) {
+    iconSvgDirs.add(path.dirname(rel));
+    noriStems.add(nori[1]);
+    bundledNori.add(nori[2]);
+  }
+  if (/\.[cm]?[jt]s$/.test(rel)) {
+    for (const match of data.toString('utf8').matchAll(/["'](nori-[a-z0-9-]+)["']\s*:\s*\{\s*["']?std["']?\s*:/g)) {
+      compiledNori.add(match[1]);
+    }
+  }
+}
+if (iconSvgDirs.size || compiledNori.size) requireNonEmpty('ASSETS_LICENSE.md', 'asset notice');
+for (const id of compiledNori) {
+  if (!bundledNori.has(id)) errors.push(`Missing bundled Nori SVG pair for compiled icon: ${id}`);
+}
+for (const stem of noriStems) {
+  requireNonEmpty(`${stem}.svg`, 'Nori standard SVG');
+  requireNonEmpty(`${stem}-mini.svg`, 'Nori mini SVG');
 }
 for (const dir of iconSvgDirs) {
-  if (!files.has(`${dir}/LICENSE.txt`) && !files.has(`${dir}/LICENSE`)) {
-    errors.push(`Missing MIT/upstream LICENSE.txt alongside bundled SVG icons in ${dir}/`);
+  const notice = files.get(`${dir}/LICENSE.txt`) ?? files.get(`${dir}/LICENSE`);
+  if (!notice?.length) {
+    errors.push(`Missing or empty icon license alongside bundled SVG icons in ${dir}/`);
+  } else if (dir === 'assets/icons/nori' && !/^LicenseRef-Unnori-Icons-1\.0$/m.test(notice.toString('utf8'))) {
+    errors.push(`Expected the unified Sakura Night Letters Icon License 1.0 in ${dir}/LICENSE.txt`);
   }
 }
 

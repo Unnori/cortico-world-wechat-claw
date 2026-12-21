@@ -278,12 +278,22 @@ export async function installFfmpeg(opts: InstallFfmpegOptions): Promise<FfmpegR
   return { path: target, origin: 'downloaded', detail: '已安装并校验通过', version };
 }
 
-/** 删掉已安装的那份。没有也不报错。 */
+/** 删掉已安装的那份。没有也不报错；若二进制正在运行被系统锁定则标记 FFMPEG_BUSY。 */
 export async function removeFfmpeg(binDir: string, platform: NodeJS.Platform = process.platform): Promise<boolean> {
   const target = cachedFfmpegPath(binDir, platform);
   if (!existsSync(target)) return false;
-  await rm(target, { force: true });
-  return true;
+  try {
+    await rm(target, { force: true });
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') {
+      const busy = new Error('FFmpeg 正在运行，暂时无法删除本地副本。') as NodeJS.ErrnoException;
+      busy.code = 'FFMPEG_BUSY';
+      throw busy;
+    }
+    throw err;
+  }
 }
 
 /** 已安装的那份占多少字节；没装返回 0。 */

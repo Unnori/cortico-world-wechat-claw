@@ -1,6 +1,7 @@
 import { isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { Agent, fetch } from 'undici';
+import { DEFAULT_I18N, formatMessage, type WechatLocaleDict } from '../locales/index.ts';
 import { ttsSpeechUrl } from './tts.ts';
 import type { TtsCatalog } from './tts-catalog.ts';
 
@@ -54,13 +55,19 @@ export function lanTtsPeers(interfaces: ReturnType<typeof networkInterfaces>): s
   return [...peers];
 }
 
-async function checkModel(origin: string, token: string, dispatcher: Agent, signal: AbortSignal): Promise<LocalTtsService> {
+async function checkModel(
+  origin: string,
+  token: string,
+  dispatcher: Agent,
+  signal: AbortSignal,
+  dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh'),
+): Promise<LocalTtsService> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
   const response = await fetch(new URL('/v1/models', origin), { headers, dispatcher, redirect: 'error', signal });
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => {});
-    throw new Error(`本地语音接口返回 HTTP ${response.status}。`);
+    throw new Error(formatMessage(dict['server.tts.localHttpFailed'], { status: response.status }));
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -70,7 +77,7 @@ async function checkModel(origin: string, token: string, dispatcher: Agent, sign
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MODEL_LIMIT) throw new Error('本地语音接口的模型列表过大。');
+      if (size > MODEL_LIMIT) throw new Error(dict['server.tts.localModelsTooLarge']);
       chunks.push(value);
     }
   } finally {
@@ -80,7 +87,7 @@ async function checkModel(origin: string, token: string, dispatcher: Agent, sign
   const value: unknown = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
   const rows = (value as { data?: unknown } | null)?.data;
   const supported = Array.isArray(rows) && rows.some(row => row?.id === SOVITS_MODEL && row.owned_by === 'coopanion');
-  if (!supported) throw new Error('未识别到大肥鱼 GPT-SoVITS 语音接口。');
+  if (!supported) throw new Error(dict['server.tts.localNotRecognized']);
   return { baseUrl: origin, model: SOVITS_MODEL };
 }
 
@@ -113,18 +120,22 @@ export async function discoverLocalTts(
   }
 }
 
-export async function listLocalTtsModels(baseUrl: string, token: string): Promise<TtsCatalog> {
-  const { origin } = ttsSpeechUrl(baseUrl, 'gpt-sovits');
+export async function listLocalTtsModels(
+  baseUrl: string,
+  token: string,
+  dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh'),
+): Promise<TtsCatalog> {
+  const { origin } = ttsSpeechUrl(baseUrl, 'gpt-sovits', dict);
   const dispatcher = new Agent({ pipelining: 0 });
   try {
-    const result = await checkModel(origin, token, dispatcher, AbortSignal.timeout(4_000));
+    const result = await checkModel(origin, token, dispatcher, AbortSignal.timeout(4_000), dict);
     return { choices: [{ value: result.model, label: 'GPT-SoVITS' }] };
   } finally {
     await dispatcher.destroy().catch(() => {});
   }
 }
 
-export function localTtsVoices(): TtsCatalog {
+export function localTtsVoices(dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh')): TtsCatalog {
   return {
     choices: [
       { value: 'xll', label: '星落落', source: 'preset' },
@@ -132,6 +143,6 @@ export function localTtsVoices(): TtsCatalog {
       { value: 'female', label: 'female', source: 'preset' },
       { value: 'male', label: 'male', source: 'preset' },
     ],
-    note: '留空跟随服务当前音色，自定义音色可手动输入名称或 ID。',
+    note: dict['server.tts.localVoicesNote'],
   };
 }

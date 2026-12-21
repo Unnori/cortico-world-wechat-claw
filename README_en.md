@@ -24,8 +24,8 @@
     </picture>
   </a>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=License&amp;value=MIT&amp;tone=sky&amp;mode=dark" />
-    <img src="https://readme.sqnori.com/svg/badge?label=License&amp;value=MIT&amp;tone=sky&amp;mode=light" alt="License MIT" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=Code&amp;value=MIT&amp;tone=sky&amp;mode=dark" />
+    <img src="https://readme.sqnori.com/svg/badge?label=Code&amp;value=MIT&amp;tone=sky&amp;mode=light" alt="Code: MIT" />
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/badge?label=Node&amp;value=%3E%3D22&amp;tone=mint&amp;mode=dark" />
@@ -130,11 +130,11 @@ Received images, files, videos, and voice notes are stored in `<workspace>/wecha
 
 | Boundary | Enforcement |
 | :--- | :--- |
-| **Outbound file sandbox** | `wechat_send_image` and `wechat_send_file` only allow paths inside the workspace, inbox, and `sendExtraDirs`, checked via `realpathSync.native` against `..` and symlink escapes; `wechat_send_voice` is restricted to workspace and inbox. |
-| **Credential isolation** | `bot_token`, sync cursor, and `context_token` live in `<dataDir>/wechat-claw/` outside the workspace and never enter `config.json`, logs, or event `meta.raw`. TTS keys use `ctx.storeSecret` (`.env`). |
+| **Outbound file sandbox** | `wechat_send_image` and `wechat_send_file` only allow paths inside the workspace, inbox, and `sendExtraDirs`, checked via `realpathSync.native` against `..` and symlink escapes with an unconditional hard denylist on deployment configs, `.env` secrets, and extension data; `wechat_send_voice` is restricted to workspace and inbox. |
+| **Credential isolation** | `bot_token`, sync cursor, and `context_token` live in `<dataDir>/wechat-claw/` outside the workspace (and hard-blocked from outbound upload) and never enter `config.json`, logs, or event `meta.raw`. TTS keys use `ctx.storeSecret` (`.env`). |
 | **Strict 1:1 owner lock** | Inbound messages are filtered strictly to `auth.userId` (non-owners and group messages are dropped); outbound replies always target the bound `userId`. |
 | **Opt-in networking** | Defaults to `enabled: false`, `receiveVideos: false`, and `ttsEnabled: false`. FFmpeg downloads and LAN GPT-SoVITS discovery (`9880`/`9883` on private IPv4 subnets) run only on explicit button clicks. |
-| **Transparent disk storage** | Declares `derived-cache`, `quote-index`, `ffmpeg-bin`, and `credentials` in `webUi().storage` for live inspection and selective cleanup; clearing cache or unbinding never deletes `<dataDir>/wechat-claw/locales/`. |
+| **Transparent disk storage** | Declares `derived-cache`, `inbox-media`, `quote-index`, `ffmpeg-bin`, and `credentials` in `webUi().storage` for live inspection and selective cleanup; clearing cache, inbox originals, or unbinding never deletes `<dataDir>/wechat-claw/locales/`. |
 
 ---
 
@@ -165,7 +165,7 @@ Config section `worlds.wechat-claw`, organized into 5 groups in WebUI (TTS setti
 | Attachments | `maxInboundMediaMb` | `20` | ✅ | Per-file inbound and outbound media size limit (MB) |
 | Attachments | `inboxDir` / `sendExtraDirs` | blank / blank | ❌ / ✅ | Inbox path (defaults to `<workspace>/wechat-inbox`); extra sendable directories |
 | Images and video | `imageMaxMb` / `imageMaxEdge` / `imageMaxCount` | `16` / `4096` / `10` | ✅ | Image delivery gate (MB, longest edge px, max count per delivery) |
-| Images and video | `videoFrames` / `ffmpegSource` / `ffmpegProxyUrl` | `4` / `auto` / blank | ✅ / ❌ / ❌ | Video strip frames (`0–9`), FFmpeg source (`auto`/`path`/`off`), download proxy |
+| Images and video | `videoFrames` / `ffmpegSource` / `ffmpegProxyUrl` | `4` / `auto` / blank | ✅ / ❌ / ✅ | Video strip frames (`0–9`), FFmpeg source (`auto`/`path`/`off`), download proxy |
 | WeChat network | `networkMode` / `proxyUrl` / `forceIpv4` | `inherit` / blank / `false` | ❌ | Network route (`inherit`/`direct`/`proxy`), proxy URL, force IPv4 |
 | Debug | `nativeProgressEnabled` / `nativeVoiceEnabled` | `false` / `false` | ✅ | Experimental task progress cards and native SILK voice bubbles |
 
@@ -257,12 +257,13 @@ pnpm check:extension <extension-dir>
 </p>
 
 <!-- 5. Collapsible tip jar -->
+<!-- UNNORI-TIP-EN:START -->
 <details>
-<summary>☕ Buy the Cats a Milk Tea (WeChat Tip &amp; Message)</summary>
+<summary>☕ Buy the Little Fox a Milk Tea (Afdian, WeChat Tip &amp; Credits)</summary>
 
 <p align="center">
   <em>"Support with a tip if you can, or just stop by and say hi—no pressure at all, wishing you good health!"</em><br/>
-  WeChat tips support <strong>anonymous sending</strong> and an optional <strong>note</strong> (say hi or suggest an extension idea!).
+  <strong>Recommended for international users — Afdian:</strong> <a href="https://ifdian.net/a/nori-studio">ifdian.net/a/nori-studio</a> (supports custom amounts &amp; messages; ~6% platform fee, whereas WeChat Pay below has <strong>0% fee</strong>).
 </p>
 
 <p align="center">
@@ -272,6 +273,21 @@ pnpm check:extension <extension-dir>
 </p>
 
 <p align="center">
+  <strong>WeChat Pay (0% platform fee, straight to personal wallet):</strong> supports custom amounts, <strong>anonymous tips</strong>, and optional messages.<br/>
+  Want to be in the credits? Leave your preferred display name in the message — otherwise I'll keep you anonymous to respect your privacy.
+</p>
+
+<p align="center">
+  <a href="https://readme.sqnori.com/sponsor?lang=en&amp;from=cortico-world-wechat-claw">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/credits?mode=dark&amp;lang=en" />
+      <img src="https://readme.sqnori.com/svg/credits?mode=light&amp;lang=en" alt="Supporters &amp; Credits (Latest Only)" />
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>Standalone sponsor &amp; full credits page: <a href="https://readme.sqnori.com/sponsor?lang=en&amp;from=cortico-world-wechat-claw">readme.sqnori.com/sponsor</a></sub></p>
+
+<p align="center">
   <sub>
     Sticker artist: MihuaShi <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a> | Commissioner: @云纪 (Nori)<br/>
     Free for personal chat stickers; <strong>no AI training/generation, no claiming as your own OC, and no commercial use</strong>. See <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a> &amp; <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>.
@@ -279,6 +295,7 @@ pnpm check:extension <extension-dir>
 </p>
 
 </details>
+<!-- UNNORI-TIP-EN:END -->
 
 <!-- 6. Thank-you line + English Studio Crest -->
 <p align="center">
@@ -289,12 +306,12 @@ pnpm check:extension <extension-dir>
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://readme.sqnori.com/svg/crest?mode=dark&amp;lang=en" />
-    <img src="https://readme.sqnori.com/svg/crest?mode=light&amp;lang=en" alt="Made with love by Nori, Yunhui & Gemini" />
+    <img src="https://readme.sqnori.com/svg/crest?mode=light&amp;lang=en" alt="Made with love by Nori, Yuni & Gemini" />
   </picture>
 </p>
 
 <p align="center">
   <sub>
-    Commissioned Nori stickers (<code>Nori_*.webp</code>) by MihuaShi <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a> (commissioned by @云纪, see <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a>); other decorative visuals are AI-generated (including fan-art adaptations)—see <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>. Code is MIT licensed; unofficial extension not affiliated with Tencent, WeChat, or Coopanion / Cortico.
+    Commissioned Nori stickers (<code>Nori_*.webp</code>) by MihuaShi <a href="https://www.mihuashi.com/profiles/368212">@十一飒</a> (commissioned by @云纪, see <a href="https://img.sqnori.com/stickers/LICENSE">stickers/LICENSE</a>); bundled UI icons are licensed separately, and other decorative visuals are AI-generated (including fan-art adaptations)—see <a href="./ASSETS_LICENSE.md">ASSETS_LICENSE.md</a>. Code is MIT licensed; unofficial extension not affiliated with Tencent, WeChat, or Coopanion / Cortico.
   </sub>
 </p>

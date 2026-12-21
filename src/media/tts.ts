@@ -1,20 +1,25 @@
 import { createHash } from 'node:crypto';
 import { Agent, fetch as directFetch } from 'undici';
 import { TTS_SPEED_MAX, TTS_SPEED_MIN, type TtsProtocol, type TtsSettings } from '../config.ts';
+import { DEFAULT_I18N, type WechatLocaleDict } from '../locales/index.ts';
 import { audioToMp3, isMp3 } from './outbound-voice.ts';
 
 export const TTS_KEY = 'WECHAT_CLAW_TTS_API_KEY';
 export const TTS_MAX_CHARS = 4096;
 
-export function ttsSpeechUrl(baseUrl: string, protocol: TtsProtocol = 'openai'): URL {
+export function ttsSpeechUrl(
+  baseUrl: string,
+  protocol: TtsProtocol = 'openai',
+  dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh'),
+): URL {
   let url: URL;
   try {
     url = new URL(baseUrl);
   } catch {
-    throw new Error('TTS 服务地址无效。');
+    throw new Error(dict['server.tts.invalidUrl']);
   }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new Error('TTS 服务地址须为不带凭据和查询参数的 HTTP(S) URL。');
+    throw new Error(dict['server.tts.cleanHttpUrl']);
   }
   if (protocol === 'gpt-sovits' && url.hostname === 'localhost') url.hostname = '127.0.0.1';
   const path = url.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
@@ -23,30 +28,37 @@ export function ttsSpeechUrl(baseUrl: string, protocol: TtsProtocol = 'openai'):
   return url;
 }
 
-export function ttsSecretName(protocol: TtsProtocol, baseUrl: string): string {
+export function ttsSecretName(
+  protocol: TtsProtocol,
+  baseUrl: string,
+  dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh'),
+): string {
   if (protocol === 'openai') return TTS_KEY;
-  const { origin } = ttsSpeechUrl(baseUrl, protocol);
+  const { origin } = ttsSpeechUrl(baseUrl, protocol, dict);
   const suffix = createHash('sha256').update(origin).digest('hex').slice(0, 24).toUpperCase();
   return 'WECHAT_CLAW_TTS_LOCAL_' + suffix;
 }
 
-export function validateTtsSettings(input: unknown): TtsSettings {
-  if (!input || typeof input !== 'object') throw new Error('TTS 设置无效。');
+export function validateTtsSettings(
+  input: unknown,
+  dict: WechatLocaleDict = DEFAULT_I18N.resolve('zh'),
+): TtsSettings {
+  if (!input || typeof input !== 'object') throw new Error(dict['server.tts.invalidSettings']);
   const { ttsEnabled, ttsBaseUrl, ttsModel, ttsVoice, ttsSpeed } = input as Partial<TtsSettings>;
   const { ttsProtocol = 'openai' } = input as Partial<TtsSettings>;
   if (typeof ttsEnabled !== 'boolean' || typeof ttsBaseUrl !== 'string' ||
       typeof ttsModel !== 'string' || typeof ttsVoice !== 'string' ||
       (ttsProtocol !== 'openai' && ttsProtocol !== 'gpt-sovits')) {
-    throw new Error('TTS 设置无效。');
+    throw new Error(dict['server.tts.invalidSettings']);
   }
   const baseUrl = ttsBaseUrl.trim();
   const model = ttsModel.trim();
   const voice = ttsVoice.trim();
-  if (ttsEnabled && !baseUrl) throw new Error('启用 TTS 前请填写服务地址。');
-  if (ttsEnabled && ttsProtocol === 'openai' && (!model || !voice)) throw new Error('启用 TTS 前请填写模型和声音。');
-  if (baseUrl) ttsSpeechUrl(baseUrl, ttsProtocol);
+  if (ttsEnabled && !baseUrl) throw new Error(dict['server.tts.requireUrl']);
+  if (ttsEnabled && ttsProtocol === 'openai' && (!model || !voice)) throw new Error(dict['server.tts.requireModelVoice']);
+  if (baseUrl) ttsSpeechUrl(baseUrl, ttsProtocol, dict);
   if (typeof ttsSpeed !== 'number' || !(ttsSpeed >= TTS_SPEED_MIN && ttsSpeed <= TTS_SPEED_MAX)) {
-    throw new Error('TTS 语速须在 0.25 到 4 之间。');
+    throw new Error(dict['server.tts.invalidSpeed']);
   }
   return { ttsEnabled, ttsProtocol, ttsBaseUrl: baseUrl, ttsModel: model, ttsVoice: voice, ttsSpeed };
 }

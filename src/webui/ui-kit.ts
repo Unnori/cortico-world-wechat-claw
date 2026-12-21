@@ -1,6 +1,6 @@
 /**
  * 宿主优先 WebUI 轻辅助模块：
- * - 统一把本地 Phosphor Duotone SVG 图标装配进 ctx.ui.button 与徽标容器（零 innerHTML）；
+ * - 统一把本地「樱夜来信」双尺寸手绘图标（及 Phosphor 品牌图标兜底）装配进 ctx.ui.button 与徽标容器（零 innerHTML）；
  * - 同步宿主 --accent 相对亮度，自动在浅色/霓虹主题下切换 --on-accent 对比色。
  */
 import type { WebUiPanelContext } from 'cortico/web/shared/client-panel.ts';
@@ -95,12 +95,20 @@ export function applyHostAccentContrast(doc: Document, target: HTMLElement): voi
   );
 }
 
-export function observeHostAccentContrast(ctx: WebUiPanelContext, target: HTMLElement): void {
+export function observeHostAccentContrast(
+  ctx: WebUiPanelContext,
+  target: HTMLElement,
+  disconnectWhenDetached = false,
+): void {
   const doc = target.ownerDocument;
   applyHostAccentContrast(doc, target);
   if (typeof MutationObserver === 'undefined') return;
   const observer = new MutationObserver(() => {
-    if (!ctx.signal.aborted) applyHostAccentContrast(doc, target);
+    if (ctx.signal.aborted || (disconnectWhenDetached && !target.isConnected)) {
+      observer.disconnect();
+      return;
+    }
+    applyHostAccentContrast(doc, target);
   });
   observer.observe(doc.documentElement, {
     attributes: true,

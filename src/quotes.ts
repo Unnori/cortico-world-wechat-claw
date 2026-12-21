@@ -124,7 +124,7 @@ export class QuoteIndex {
     }).catch(() => []);
   }
 
-  async find(account: string, peer: string, id: string, roots: string[]) {
+  async find(account: string, peer: string, id: string, roots: string[], denied: readonly string[] = []) {
     const entry = (await this.#load()).slice().reverse().find(row => row && row.account === account && row.peer === peer
       && Array.isArray(row.ids) && row.ids.includes(id) && row.savedAt > Date.now() - TTL);
     if (!entry) return undefined;
@@ -132,7 +132,7 @@ export class QuoteIndex {
     let missing = 0;
     for (const file of Array.isArray(entry.media) ? entry.media : []) {
       if (!file || typeof file.path !== 'string') { missing += 1; continue; }
-      const checked = checkSendable(file.path, roots);
+      const checked = checkSendable(file.path, roots, denied);
       const info = checked.ok ? await stat(checked.path).catch(() => null) : null;
       if (!checked.ok || !info?.isFile() || info.size !== file.bytes || info.mtimeMs !== file.mtimeMs) {
         missing += 1;
